@@ -38,6 +38,7 @@ jobs:
       preview: true
       revision: ${{ github.event.workflow_run.head_sha }}
       image: ghcr.io/meldgrove/helpdesk
+      license: AGPL-3.0-only
       upgrade_doc: docs/deployment.md#upgrades
       title: Meldgrove Helpdesk
       description: "A self-hosted helpdesk for internal requests: one dynamic form with show-if rules, one board for every ticket, roles from Keycloak or any OpenID Connect provider, email and Slack notifications."
