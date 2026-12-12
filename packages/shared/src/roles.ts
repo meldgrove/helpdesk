@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Who may do what. Roles come from the identity provider's groups
+ * Who may do what. Roles come from provider groups or an explicit local assignment
  * (docs/identity-and-access.md); the highest group a person is in wins.
  * - requester: sends requests and sees their own.
  * - operator: also works on every ticket (board, replies, assignment).

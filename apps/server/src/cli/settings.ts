@@ -34,7 +34,7 @@ export type Setting = {
 
 const USAGE = "cli settings list|show|apply|test <name>";
 
-const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+export const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** The options of a command. Messages never repeat what was typed: it could be a secret. */
 function parse(args: string[], options: ParseArgsOptionsConfig, usage: string): OptionValues {
@@ -51,7 +51,7 @@ function parse(args: string[], options: ParseArgsOptionsConfig, usage: string): 
   return parsed.values as OptionValues;
 }
 
-function isJson(text: string): boolean {
+export function isJson(text: string): boolean {
   try {
     JSON.parse(text);
     return true;

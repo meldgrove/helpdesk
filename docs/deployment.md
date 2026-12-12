@@ -17,8 +17,7 @@ categories, email and Slack are set up afterwards in the app
 - **PostgreSQL 16 or later**: a database of your own, or the one
   `compose.postgres.yaml` adds.
 - **Caddy** (or another reverse proxy on the server) that terminates HTTPS.
-- **An OpenID Connect provider** for sign-in whose groups decide the roles:
-  Keycloak, or any provider that puts groups into the sign-in
+- **An OpenID Connect provider** for sign-in with PKCE and signed ID tokens
   ([Identity and access](identity-and-access.md)).
 - **Disk space for uploaded files** (a volume; up to 10 MB per file).
 - Outgoing connections to your mail server or MailerSend, and to Slack.
@@ -78,14 +77,15 @@ run the commands as root (`sudo -i`).
    newest release, such as `0.1.0`), `APP_URL`, `DATABASE_URL`, new secrets
    (`openssl rand -base64 32` for `AUTH_SECRET` and `ENCRYPTION_KEY`;
    `openssl rand -hex 32` for `UPDATER_TOKEN`), the
-   `OIDC_*` values, `DIRECTORY` and the groups
-   ([Identity and access](identity-and-access.md)), and your address in
-   `SUPERADMIN_EMAILS`. Remove `NODE_ENV=development` and `RUN_MIGRATIONS`.
+   `OIDC_*` values, `DIRECTORY` and the group settings when used
+   ([Identity and access](identity-and-access.md)). Remove `NODE_ENV=development` and `RUN_MIGRATIONS`.
    Without a database of your own, add
    `COMPOSE_FILE=compose.yaml:compose.postgres.yaml`, a `POSTGRES_PASSWORD`
    (`openssl rand -hex 32`) and
    `DATABASE_URL=postgres://helpdesk:<POSTGRES_PASSWORD>@postgres:5432/helpdesk`.
-5. **Start:** `docker compose up -d --pull always`.
+5. **Start:** `docker compose up -d --pull always`. Then
+   [review and assign accounts](identity-and-access.md#review-and-assign-accounts).
+   Sign-in stays locked until the first mapping is applied, including on upgrade.
 6. **HTTPS:** point the domain's DNS at the server, install Caddy
    (`apt install caddy`), and put this site into `/etc/caddy/Caddyfile`, in
    place of the package's example site `:80` and next to the sites of other
@@ -398,8 +398,7 @@ errors can quote values. There are no session replays.
 
 Every process logs JSON lines to standard output (`docker compose logs
 worker`). Logs carry identifiers (ticket, notification, error codes), never
-ticket texts or email addresses. Useful lines: `directory synced`, `access
-checked at sign-in` (with the role), `notification handled` and
+ticket texts or email addresses. Useful lines: `directory synced`, `notification handled` and
 `notification not sent` (with the channel and the provider's error code).
 
 The superadmins' **Integrations** page lists recent deliveries with their
@@ -410,7 +409,6 @@ state and last error.
 - Serve the app over HTTPS only.
 - Use your organization's own identity provider, where people cannot choose
   their email address or groups themselves.
-- Keep `SUPERADMIN_EMAILS` to one or two people: they always have full
-  access, whatever their groups.
+- Review superadmin assignments regularly and remove unused accounts promptly.
 - Uploaded files are always downloaded, never shown in the browser, and
   only file types on an allow list are accepted.

@@ -30,13 +30,7 @@ function When({ iso }: { iso: string | null }) {
 
 function RoleSource({ user }: { user: User }) {
   const t = useT(messages);
-  if (user.fromEnvironment || user.roleSource === "environment") {
-    return (
-      <span title={t("environmentHint")}>
-        <code className="font-mono text-xs">{t("sourceEnvironment")}</code>
-      </span>
-    );
-  }
+  if (user.roleSource === "local") return <>{t("sourceLocal")}</>;
   if (user.roleSource === "directory") return <>{t("sourceDirectory")}</>;
   if (user.roleSource === "sign_in") return <>{t("sourceSignIn")}</>;
   return <span className="text-muted-foreground">—</span>;

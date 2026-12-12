@@ -1,4 +1,6 @@
 import { and, asc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { isStaff, roleSchema } from "@helpdesk/shared/roles";
+import { currentPolicy } from "../auth/policy";
 import { getDb } from "../db/client";
 import { isDatabaseUnavailable } from "../db/outage";
 import { notifications, users } from "../db/schema";
@@ -73,6 +75,27 @@ async function slackUserId(slack: SlackTransport, row: Row): Promise<string | nu
 }
 
 async function send(row: Row, transports: Transports): Promise<Outcome> {
+  // A queued message can outlive an assignment or the last valid directory check.
+  if (row.recipientUserId) {
+    const db = getDb();
+    const active = await currentPolicy(db);
+    const [person] = await db.select().from(users).where(eq(users.id, row.recipientUserId));
+    const role = roleSchema.safeParse(person?.role).data;
+    const staffOnly = row.kind === "ticket_assigned" || row.kind === "requester_reply";
+    if (
+      !active ||
+      !person ||
+      !role ||
+      (staffOnly && !isStaff(role)) ||
+      person.email !== row.recipient ||
+      !active.links.some((link) => link.userId === person.id && link.subject === person.directoryId) ||
+      (active.policy.mode !== "local" &&
+        (!person.roleCheckedAt ||
+          person.roleCheckedAt.getTime() <= Date.now() - active.policy.maxAgeSeconds * 1000))
+    ) {
+      return { status: "skipped", note: "The recipient no longer has confirmed access" };
+    }
+  }
   switch (row.channel) {
     case "email": {
       if (!transports.email) return { status: "skipped", note: "Email is not set up" };

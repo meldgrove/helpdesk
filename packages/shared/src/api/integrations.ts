@@ -88,7 +88,7 @@ export const slackChannelsSchema = z.object({
 });
 
 export const directoryStatusSchema = z.object({
-  mode: z.enum(["keycloak", "oidc"]),
+  mode: z.enum(["keycloak", "oidc", "local"]),
   groups: z.object({
     requester: z.string().nullable(),
     operator: z.string().nullable(),

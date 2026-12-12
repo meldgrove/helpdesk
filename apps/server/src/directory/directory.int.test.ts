@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { accounts, settings, users } from "../db/schema";
+import { accounts, settings, users, staffRevisions, sessions } from "../db/schema";
 import { logger } from "../logger";
-import { resetConfigForTests } from "../config";
+import { directoryFingerprint } from "../auth/policy";
+import { config, resetConfigForTests } from "../config";
 import { createUser, request, resetDatabase } from "../test/helpers";
 import { createDirectory, type KeycloakClient, type KeycloakUser } from ".";
 
@@ -14,8 +15,36 @@ function idToken(claims: Record<string, unknown>) {
   return `${encode({ alg: "RS256" })}.${encode({ sub: "subject-1", ...claims })}.signature`;
 }
 
-async function signedIn(email: string, claims: Record<string, unknown>, subject = "subject-1") {
+const revision = "57f02fbd-e993-4abe-8436-9678b2c68d64";
+async function mapUser(userId: string, subject: string, source: "id_token" | "userinfo" = "id_token") {
+  const settings = config();
+  const db = getDb();
+  const [current] = await db.select().from(staffRevisions).where(eq(staffRevisions.id, revision));
+  const links = [...(current?.links ?? []), { userId, subject }];
+  if (current) await db.update(staffRevisions).set({ links }).where(eq(staffRevisions.id, revision));
+  else
+    await db.insert(staffRevisions).values({
+      id: revision,
+      links,
+      policy: {
+        issuer: settings.OIDC_ISSUER,
+        clientId: settings.OIDC_CLIENT_ID,
+        mode: settings.DIRECTORY,
+        maxAgeSeconds: 600,
+        source: settings.DIRECTORY === "oidc" ? source : undefined,
+        directory: directoryFingerprint(),
+      },
+    });
+  await db.update(users).set({ directoryId: subject }).where(eq(users.id, userId));
+}
+async function signedIn(
+  email: string,
+  claims: Record<string, unknown>,
+  subject = "subject-1",
+  source: "id_token" | "userinfo" = "id_token",
+) {
   const user = await createUser(null, { email });
+  await mapUser(user.id, subject, source);
   await getDb()
     .insert(accounts)
     .values({ accountId: subject, providerId: "oidc", userId: user.id, idToken: idToken(claims) });
@@ -30,6 +59,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   delete process.env.DIRECTORY;
   delete process.env.OIDC_GROUPS_CLAIM;
   delete process.env.GROUP_ADMINS;
@@ -43,7 +73,7 @@ describe("roles at sign-in from the groups claim (DIRECTORY=oidc)", () => {
     const operator = await signedIn("op@example.org", {
       groups: ["/helpdesk/employees", "/helpdesk/operators/it"],
     });
-    expect(await directory.admit(operator.id, operator.tokens)).toBe("operator");
+    expect(await directory.admit(operator.id, operator.tokens, revision)).toBe("operator");
     expect(await roleOf(operator.id)).toMatchObject({
       role: "operator",
       roleSource: "sign_in",
@@ -51,7 +81,7 @@ describe("roles at sign-in from the groups claim (DIRECTORY=oidc)", () => {
     });
 
     const outsider = await signedIn("out@example.org", { groups: ["/marketing"] }, "subject-2");
-    expect(await directory.admit(outsider.id, outsider.tokens)).toBeNull();
+    expect(await directory.admit(outsider.id, outsider.tokens, revision)).toBeNull();
     expect((await roleOf(outsider.id)).role).toBeNull();
   });
 
@@ -59,11 +89,11 @@ describe("roles at sign-in from the groups claim (DIRECTORY=oidc)", () => {
     process.env.OIDC_GROUPS_CLAIM = "realm_access.roles";
     resetConfigForTests();
     const admin = await signedIn("admin@example.org", { realm_access: { roles: ["helpdesk/admins"] } });
-    expect(await createDirectory().admit(admin.id, admin.tokens)).toBe("admin");
+    expect(await createDirectory().admit(admin.id, admin.tokens, revision)).toBe("admin");
   });
 
   it("uses UserInfo groups only for the signed-in subject", async () => {
-    const user = await signedIn("op@example.org", {});
+    const user = await signedIn("op@example.org", {}, "subject-1", "userinfo");
     const tokens = { ...user.tokens, accessToken: "test-token" };
     const issuer = process.env.OIDC_ISSUER!;
     let subject = "subject-1";
@@ -76,14 +106,14 @@ describe("roles at sign-in from the groups claim (DIRECTORY=oidc)", () => {
     vi.stubGlobal("fetch", fetchStub);
     const directory = createDirectory();
 
-    expect(await directory.admit(user.id, tokens)).toBe("operator");
+    expect(await directory.admit(user.id, tokens, revision)).toBe("operator");
     subject = "different-subject";
-    expect(await directory.admit(user.id, tokens)).toBeNull();
+    expect(await directory.admit(user.id, tokens, revision)).toBeNull();
 
     const warn = vi.spyOn(logger, "warn");
     fetchStub.mockRejectedValueOnce(new Error("private request data"));
     try {
-      expect(await directory.admit(user.id, tokens)).toBeNull();
+      expect(await directory.admit(user.id, tokens, revision)).toBeNull();
       expect(warn).toHaveBeenLastCalledWith({ userId: user.id }, "could not read the groups at sign-in");
     } finally {
       warn.mockRestore();
@@ -93,27 +123,26 @@ describe("roles at sign-in from the groups claim (DIRECTORY=oidc)", () => {
   it("requires a current ID token and keeps an existing subject binding", async () => {
     const directory = createDirectory();
     const user = await signedIn("op@example.org", { groups: ["helpdesk/operators"] });
-    expect(await directory.admit(user.id, {})).toBeNull();
-    expect(await directory.admit(user.id, user.tokens)).toBe("operator");
+    expect(await directory.admit(user.id, {}, revision)).toBeNull();
+    expect(await directory.admit(user.id, user.tokens, revision)).toBe("operator");
     const other = { idToken: idToken({ sub: "other", groups: ["helpdesk/superadmins"] }) };
-    expect(await directory.admit(user.id, other)).toBeNull();
+    expect(await directory.admit(user.id, other, revision)).toBeNull();
     expect((await roleOf(user.id)).role).toBe("operator");
   });
 
-  it("moves the subject to the person who signs in with it", async () => {
+  it("never moves a mapped subject to another user", async () => {
     const directory = createDirectory();
     const before = await signedIn("old@example.org", { groups: ["helpdesk/operators"] });
-    expect(await directory.admit(before.id, before.tokens)).toBe("operator");
-    // The provider changed the address: Better Auth creates a new entry.
-    const after = await signedIn("new@example.org", { groups: ["helpdesk/operators"] });
-    expect(await directory.admit(after.id, after.tokens)).toBe("operator");
-    expect(await roleOf(after.id)).toMatchObject({ role: "operator", directoryId: "subject-1" });
-    expect(await roleOf(before.id)).toMatchObject({ role: null, directoryId: null });
+    const after = await createUser(null, { email: "new@example.org" });
+    expect(await directory.admit(before.id, before.tokens, revision)).toBe("operator");
+    expect(await directory.admit(after.id, before.tokens, revision)).toBeNull();
+    expect(await roleOf(before.id)).toMatchObject({ role: "operator", directoryId: "subject-1" });
+    expect(await roleOf(after.id)).toMatchObject({ role: null, directoryId: null });
   });
-
-  it("always lets SUPERADMIN_EMAILS in", async () => {
+  it("never grants an address from the old SUPERADMIN_EMAILS list", async () => {
+    vi.stubEnv("SUPERADMIN_EMAILS", "root@example.org");
     const root = await signedIn("root@example.org", { groups: [] });
-    expect(await createDirectory().admit(root.id, root.tokens)).toBe("superadmin");
+    expect(await createDirectory().admit(root.id, root.tokens, revision)).toBeNull();
   });
 
   it("matches groups and subgroups, reads the claim as a list, and skips turned-off groups", async () => {
@@ -122,7 +151,7 @@ describe("roles at sign-in from the groups claim (DIRECTORY=oidc)", () => {
     resetConfigForTests();
     const directory = createDirectory();
     const user = await signedIn("member@example.org", {});
-    const roleFor = (groups: unknown) => directory.admit(user.id, { idToken: idToken({ groups }) });
+    const roleFor = (groups: unknown) => directory.admit(user.id, { idToken: idToken({ groups }) }, revision);
     expect(await roleFor(["/helpdesk/operators"])).toBe("operator");
     expect(await roleFor(["helpdesk/operators/"])).toBe("operator");
     expect(await roleFor(["/helpdesk/operators/finance"])).toBe("operator");
@@ -133,15 +162,14 @@ describe("roles at sign-in from the groups claim (DIRECTORY=oidc)", () => {
     expect(await roleFor(["/helpdesk/superadmins"])).toBeNull();
     expect(await roleFor(["/other"])).toBeNull();
     expect(await roleFor([])).toBeNull();
-    expect(await roleFor(["/a", 3, "/helpdesk/operators"])).toBe("operator");
+    expect(await roleFor(["/a", 3, "/helpdesk/operators"])).toBeNull();
     expect(await roleFor("/helpdesk/employees")).toBe("requester");
     expect(await roleFor({ path: "/helpdesk/operators" })).toBeNull();
   });
 
-  it("has nothing to sync or check, and sessions end a week after sign-in", async () => {
+  it("has nothing to sync or check in claim mode", async () => {
     const directory = createDirectory();
     expect(directory.sync).toBeNull();
-    expect(directory.roleMaxAgeSeconds).toBe(7 * 24 * 60 * 60);
     expect(await directory.status()).toEqual({
       mode: "oidc",
       groups: {
@@ -159,11 +187,11 @@ describe("roles at sign-in from the groups claim (DIRECTORY=oidc)", () => {
     expect(sync.status).toBe(409);
     expect(sync.body.error).toMatchObject({
       code: "conflict",
-      message: "Roles come from the sign-in; there is nothing to sync",
+      message: "This directory does not support a sync",
     });
     const check = await request("POST", "/api/v1/directory/check", { userId: superadmin.id });
     expect(check.status).toBe(409);
-    expect(check.body.error.message).toBe("Roles come from the sign-in; there is nothing to check");
+    expect(check.body.error.message).toBe("This directory has no service account to check");
     const status = await request("GET", "/api/v1/directory", { userId: superadmin.id });
     expect(status.body).toMatchObject({ mode: "oidc", syncMinutes: null, lastSync: null });
   });
@@ -193,23 +221,36 @@ describe("Keycloak (DIRECTORY=keycloak)", () => {
   it("reads the person's groups at sign-in", async () => {
     const directory = createDirectory({ keycloak: fakeKeycloak({}, { "kc-1": ["/helpdesk/superadmins"] }) });
     const user = await signedIn("ada@example.org", {}, "kc-1");
-    expect(await directory.admit(user.id, user.tokens)).toBe("superadmin");
+    expect(await directory.admit(user.id, user.tokens, revision)).toBe("superadmin");
     expect((await roleOf(user.id)).roleSource).toBe("directory");
   });
 
-  it("keeps the last known role when Keycloak cannot be read", async () => {
+  it("rejects stale access when Keycloak cannot be read", async () => {
     const directory = createDirectory({
       keycloak: { ...fakeKeycloak({}), userGroups: async () => Promise.reject(new Error("down")) },
     });
     const user = await signedIn("op@example.org", {}, "kc-2");
     await getDb().update(users).set({ role: "operator", directoryId: "kc-2" }).where(eq(users.id, user.id));
-    expect(await directory.admit(user.id, user.tokens)).toBe("operator");
+    expect(await directory.admit(user.id, user.tokens, revision)).toBeNull();
+    expect((await roleOf(user.id)).role).toBeNull();
   });
 
-  it("syncs everyone in the groups and removes roles of people who left", async () => {
+  it("syncs mapped people in the groups and removes roles of people who left", async () => {
     const leaver = await createUser("operator", { email: "leaver@example.org" });
-    await getDb().update(users).set({ directoryId: "kc-old" }).where(eq(users.id, leaver.id));
-    const known = await createUser(null, { email: "erin@example.org" });
+    await mapUser(leaver.id, "kc-old");
+    await getDb()
+      .insert(sessions)
+      .values({
+        token: "leaver",
+        userId: leaver.id,
+        staffRevision: revision,
+        expiresAt: new Date(Date.now() + 60000),
+      });
+    const known = await createUser(null, { email: "erin@example.org", name: "Erin Employee" });
+    await mapUser(known.id, "kc-erin");
+    const assigned = await createUser(null, { email: "oscar@example.org", name: "Oscar" });
+    await mapUser(assigned.id, "kc-oscar");
+    const collision = await createUser(null, { email: "collision@example.org" });
     const result = await createDirectory({
       keycloak: fakeKeycloak({
         "/helpdesk/employees": [
@@ -218,7 +259,10 @@ describe("Keycloak (DIRECTORY=keycloak)", () => {
           { id: "kc-nomail", username: "nomail" },
         ],
         "/helpdesk/operators": [{ id: "kc-oscar", email: "oscar@example.org", firstName: "Oscar" }],
-        "/helpdesk/admins": [{ id: "kc-erin", email: "erin@example.org" }],
+        "/helpdesk/admins": [
+          { id: "kc-erin", email: "erin@example.org" },
+          { id: "unassigned", email: collision.email },
+        ],
       }),
     }).sync!.run();
     expect(result).toEqual({ people: 2 });
@@ -230,6 +274,8 @@ describe("Keycloak (DIRECTORY=keycloak)", () => {
     const [oscar] = await getDb().select().from(users).where(eq(users.email, "oscar@example.org"));
     expect(oscar).toMatchObject({ role: "operator", roleSource: "directory", name: "Oscar" });
     expect((await roleOf(leaver.id)).role).toBeNull();
+    expect(await getDb().$count(sessions)).toBe(0);
+    expect(await roleOf(collision.id)).toMatchObject({ directoryId: null, role: null });
     const [status] = await getDb().select().from(settings).where(eq(settings.key, "directory"));
     expect(status!.value).toMatchObject({ ok: true, people: 2 });
   });
@@ -238,7 +284,7 @@ describe("Keycloak (DIRECTORY=keycloak)", () => {
     const directory = createDirectory({
       keycloak: fakeKeycloak({ "/helpdesk/operators": [{ id: "kc-oscar", email: "oscar@example.org" }] }),
     });
-    expect(directory.roleMaxAgeSeconds).toBeNull();
+    await signedIn("oscar@example.org", {}, "kc-oscar");
     expect(await directory.status()).toMatchObject({ mode: "keycloak", syncMinutes: 15, lastSync: null });
     await directory.sync!.run();
     expect((await directory.status()).lastSync).toMatchObject({
@@ -253,7 +299,7 @@ describe("Keycloak (DIRECTORY=keycloak)", () => {
     await expect(failing.sync!.run()).rejects.toThrow("Keycloak is down");
     expect((await failing.status()).lastSync).toMatchObject({
       ok: false,
-      message: "Keycloak is down",
+      message: "Could not read the Keycloak role groups.",
       people: 0,
     });
   });
