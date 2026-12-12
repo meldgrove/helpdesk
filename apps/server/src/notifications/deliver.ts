@@ -145,12 +145,13 @@ async function send(row: Row, transports: Transports): Promise<Outcome> {
 /**
  * Sends due notifications; returns how many it handled. Throws when the
  * database becomes unreachable; a row claimed by then stays leased and is
- * claimed again once its lease ends.
+ * claimed again once its lease ends. On shutdown, finish the current send
+ * and record the outcome before leaving the next row for the next worker.
  */
-export async function deliverDue(limit = 20): Promise<number> {
+export async function deliverDue(limit = 20, signal?: AbortSignal): Promise<number> {
   let transports: Transports | undefined;
   let handled = 0;
-  for (; handled < limit; handled++) {
+  for (; handled < limit && !signal?.aborted; handled++) {
     const row = await claim();
     if (!row) break;
     transports ??= await loadTransports();

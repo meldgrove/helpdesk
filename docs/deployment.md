@@ -218,6 +218,22 @@ rm slack-token
 
 ## Upgrades
 
+**First upgrade to reviewed accounts.** Schedule downtime. Pause new
+requests and let the old worker finish pending notifications. An unverified
+recipient's notification is skipped. Stop the old web and worker processes,
+then back up the database, attachments, settings and encryption key.
+Keep the same provider and client. Verify superadmin access through the
+chosen role source before removing `SUPERADMIN_EMAILS`.
+
+Start the new `web` service with its migration and database, leaving the
+worker stopped. [Review and assign accounts](identity-and-access.md#review-and-assign-accounts)
+before reopening access. Start the worker and confirm the Keycloak sync
+when used. Verify sign-in, ticket ownership and the saved integrations.
+For a first-upgrade rollback, restore the pre-upgrade backup and settings
+together with the previous image.
+
+### Routine upgrades
+
 1. Read the release notes. Releases with **Upgrade steps needed** start a
    new series and list what to do.
 2. Take the steps, then move to the new series: in `/srv/helpdesk`, run

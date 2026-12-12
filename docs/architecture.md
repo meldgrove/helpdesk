@@ -113,6 +113,12 @@ failures with backoff (5 attempts); permanent ones (a bad token, a rejected
 address) fail at once. A Slack direct message finds the person by email and
 falls back to an email.
 
+On shutdown the worker finishes the current delivery and records its
+outcome. The next worker takes the remaining notifications. Compose allows
+one minute before a forced stop. If a send succeeds but the worker dies
+before saving the result, the next worker can send it again after the lease
+expires.
+
 ## Database restarts
 
 The Meldgrove Updater restarts PostgreSQL during updates. The worker (sending,
@@ -123,6 +129,13 @@ waits for its next run. A notification claimed when the connection dropped
 keeps its lease and is sent again when the lease ends (2 minutes). A database
 unreachable for more than 5 minutes is an error in Sentry, once per outage.
 Other errors are reported as before.
+
+## Keycloak restarts
+
+When Keycloak cannot be reached or returns HTTP 502, 503 or 504, the
+scheduled directory sync logs a warning and tries again at the next
+interval. With Sentry enabled, two consecutive failed runs trigger a cron
+alert. A rejected service account or missing permission still logs an error.
 
 ## Sign-in and roles
 
