@@ -17,18 +17,18 @@ export function jwtClaims(token: string | null | undefined): Record<string, unkn
 /** A claim by name; a dotted name reads a nested claim, e.g. `realm_access.roles`. */
 function readClaim(claims: Record<string, unknown> | null, name: string): unknown {
   if (!claims) return undefined;
-  if (name in claims) return claims[name];
+  if (Object.hasOwn(claims, name)) return claims[name];
   let value: unknown = claims;
   for (const part of name.split(".")) {
-    if (typeof value !== "object" || value === null) return undefined;
+    if (typeof value !== "object" || value === null || !Object.hasOwn(value, part)) return undefined;
     value = (value as Record<string, unknown>)[part];
   }
   return value;
 }
 
 /**
- * DIRECTORY=oidc: the groups of a sign-in from the groups claim of the ID
- * token, else from the provider's userinfo response, which must name the
+ * DIRECTORY=oidc: the groups of a sign-in from the explicitly selected ID
+ * token claim or the provider's userinfo response, which must name the
  * same subject. Remembers the userinfo endpoint once discovered.
  */
 export function createClaimGroups() {
@@ -41,6 +41,7 @@ export function createClaimGroups() {
     if (userInfoEndpoint === undefined) {
       const issuer = config().OIDC_ISSUER.replace(/\/+$/, "");
       const discovery = await fetch(`${issuer}/.well-known/openid-configuration`, {
+        redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });
       if (!discovery.ok) throw new DirectoryError("Could not read the provider's discovery document");
@@ -48,14 +49,18 @@ export function createClaimGroups() {
         issuer?: unknown;
         userinfo_endpoint?: unknown;
       } | null;
-      if (body?.issuer !== issuer && body?.issuer !== config().OIDC_ISSUER) {
+      if (body?.issuer !== config().OIDC_ISSUER) {
         throw new DirectoryError("The discovery document has a different issuer");
       }
       userInfoEndpoint = typeof body?.userinfo_endpoint === "string" ? body.userinfo_endpoint : null;
     }
     if (!userInfoEndpoint) return null;
+    const url = new URL(userInfoEndpoint);
+    if (url.protocol !== "https:" && (url.protocol !== "http:" || config().NODE_ENV === "production"))
+      return null;
     const response = await fetch(userInfoEndpoint, {
       headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+      redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok)
@@ -70,10 +75,10 @@ export function createClaimGroups() {
     claims: Record<string, unknown>,
     subject: string,
     accessToken: string | null | undefined,
+    source: "id_token" | "userinfo",
   ): Promise<string[]> {
     const claim = config().OIDC_GROUPS_CLAIM;
-    const fromIdToken = readClaim(claims, claim);
-    if (fromIdToken !== undefined) return claimGroups(fromIdToken);
+    if (source === "id_token") return claimGroups(readClaim(claims, claim));
     if (!accessToken) return [];
     return claimGroups(readClaim(await userInfoClaims(accessToken, subject), claim));
   };

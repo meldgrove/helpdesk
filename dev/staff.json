@@ -1,0 +1,35 @@
+{
+  "policy": {
+    "issuer": "http://localhost:8102/realms/helpdesk",
+    "clientId": "helpdesk",
+    "mode": "keycloak",
+    "maxAgeSeconds": 1800
+  },
+  "assignments": [
+    {
+      "subject": "ac46d58e-ce5a-440e-acb9-7dd835812541",
+      "email": "ada@example.org",
+      "name": "Ada Superadmin"
+    },
+    {
+      "subject": "ac46d58e-ce5a-440e-acb9-7dd835812542",
+      "email": "alma@example.org",
+      "name": "Alma Admin"
+    },
+    {
+      "subject": "ac46d58e-ce5a-440e-acb9-7dd835812543",
+      "email": "oscar@example.org",
+      "name": "Oscar Operator"
+    },
+    {
+      "subject": "ac46d58e-ce5a-440e-acb9-7dd835812544",
+      "email": "fiona@example.org",
+      "name": "Fiona Finance"
+    },
+    {
+      "subject": "ac46d58e-ce5a-440e-acb9-7dd835812545",
+      "email": "erin@example.org",
+      "name": "Erin Employee"
+    }
+  ]
+}

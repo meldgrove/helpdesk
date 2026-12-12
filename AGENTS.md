@@ -22,7 +22,7 @@ npm workspaces, Node.js 26, strict TypeScript.
   answer rules (`form.ts`, used by both apps), error report redaction.
 
 One Docker image runs every process: `APP_ROLE` = `all | web | worker | migrate`;
-its command `cli …` runs the operator command (`cli settings`).
+its command `cli …` runs the operator command (`cli settings`, `cli staff`).
 
 ## Layout
 
@@ -34,7 +34,7 @@ apps/server/src/
   config.ts        every environment variable (zod); read only via config()
   db/schema/       Drizzle schema (auth.ts, app.ts); db/client.ts, db/migrate.ts
   auth/            Better Auth, session → principal
-  directory/       roles from groups (index.ts): Keycloak Admin API or groups claim, SUPERADMIN_EMAILS
+  directory/       roles from the Keycloak Admin API or one group claim, or reviewed local assignments
   tickets/         ticket writes (service.ts), reads (queries.ts), stored answers
   notifications/   outbox (enqueue.ts), templates, transports, delivery
   attachments/     file storage on disk
@@ -53,8 +53,8 @@ packages/shared/src/  contracts, roles, tickets, form
   with it (`jsonBody`, `queryOf`).
 - **Access:** every route calls `requireUser`, `requireStaff`,
   `requireAdmin` or `requireSuperadmin` first. Requesters only ever see their
-  own tickets, never internal notes or their files. Roles come from groups
-  only; the app never edits them.
+  own tickets, never internal notes or their files. Roles come from provider groups
+  or explicit operator assignments in local mode. Never link by email.
 - **The form's rules live in `packages/shared/src/form.ts`.** The browser
   and the server use the same visibility and answer checks; hidden
   questions are never required and their answers are never stored.

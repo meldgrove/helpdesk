@@ -23,11 +23,13 @@ import { messages } from "./messages";
 export function useModeText() {
   const t = useT(messages);
   return (status: DirectoryStatus) =>
-    status.mode === "oidc"
-      ? t("modeOidc")
-      : status.syncMinutes
-        ? t("modeKeycloak", { minutes: status.syncMinutes })
-        : t("modeKeycloakNoInterval");
+    status.mode === "local"
+      ? t("modeLocal")
+      : status.mode === "oidc"
+        ? t("modeOidc")
+        : status.syncMinutes
+          ? t("modeKeycloak", { minutes: status.syncMinutes })
+          : t("modeKeycloakNoInterval");
 }
 
 function LastSync({ lastSync }: { lastSync: DirectoryStatus["lastSync"] }) {
@@ -118,6 +120,8 @@ export function DirectoryCard() {
       <CardContent className="grid gap-4 text-sm">
         {directory.isError ? (
           <ErrorState error={directory.error} onRetry={() => void directory.refetch()} />
+        ) : status?.mode === "local" ? (
+          <p className="text-muted-foreground">{t("changeLocal")}</p>
         ) : status ? (
           <>
             <div className="grid gap-4 md:grid-cols-2">

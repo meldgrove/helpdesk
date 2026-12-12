@@ -15,7 +15,7 @@ import { audit } from "../core/audit";
 import type { AppEnv } from "../http/env";
 import { conflict } from "../http/errors";
 import { queryOf, requireAdmin, requireStaff, requireSuperadmin } from "../http/middleware";
-import { directory, isEnvironmentSuperadmin } from "../directory";
+import { directory } from "../directory";
 import { iso, isoRequired } from "./util";
 
 const router = new Hono<AppEnv>();
@@ -75,9 +75,8 @@ router.get("/users", async (c) => {
     email: row.email,
     name: row.name,
     role: roleSchema.safeParse(row.role).data ?? null,
-    fromEnvironment: isEnvironmentSuperadmin(row.email),
     roleSource:
-      row.roleSource === "directory" || row.roleSource === "sign_in" || row.roleSource === "environment"
+      row.roleSource === "directory" || row.roleSource === "sign_in" || row.roleSource === "local"
         ? row.roleSource
         : null,
     roleCheckedAt: iso(row.roleCheckedAt),
@@ -95,7 +94,7 @@ router.get("/directory", async (c) => {
 router.post("/directory/sync", async (c) => {
   const actor = requireSuperadmin(c);
   const sync = directory().sync;
-  if (!sync) throw conflict("Roles come from the sign-in; there is nothing to sync");
+  if (!sync) throw conflict("This directory does not support a sync");
   const started = Date.now();
   let result: z.infer<typeof checkResultSchema>;
   try {
@@ -120,7 +119,7 @@ router.post("/directory/sync", async (c) => {
 router.post("/directory/check", async (c) => {
   requireSuperadmin(c);
   const sync = directory().sync;
-  if (!sync) throw conflict("Roles come from the sign-in; there is nothing to check");
+  if (!sync) throw conflict("This directory has no service account to check");
   const started = Date.now();
   try {
     await sync.check();

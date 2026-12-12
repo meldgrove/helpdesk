@@ -1,4 +1,17 @@
-import { bigint, boolean, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import type { Role } from "@helpdesk/shared/roles";
+import {
+  bigint,
+  boolean,
+  index,
+  jsonb,
+  uniqueIndex,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 /**
  * People who sign in, and people the directory sync knows. The
@@ -16,7 +29,7 @@ export const users = pgTable(
     image: text("image"),
     /** requester, operator, admin or superadmin (`@helpdesk/shared/roles`); null: no access. */
     role: text("role"),
-    /** directory (sync), sign_in (groups claim or a lookup at sign-in) or environment (SUPERADMIN_EMAILS). */
+    /** Directory sync, sign-in claim or reviewed local assignment. */
     roleSource: text("role_source"),
     roleCheckedAt: timestamp("role_checked_at", { withTimezone: true }),
     /** The person's ID at the identity provider (Keycloak user ID, OIDC subject). */
@@ -32,10 +45,38 @@ export const users = pgTable(
   (table) => [index("idx_users_role").on(table.role)],
 );
 
+export type StaffPolicy = {
+  issuer: string;
+  clientId: string;
+  mode: "local" | "keycloak" | "oidc";
+  source?: "id_token" | "userinfo";
+  maxAgeSeconds: number;
+  directory: string | null;
+};
+export type StaffBinding = { userId: string; subject: string; role?: Role };
+
+export const staffRevisions = pgTable(
+  "staff_revisions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    previousId: uuid("previous_id"),
+    active: boolean("active").notNull().default(true),
+    policy: jsonb("policy").$type<StaffPolicy>().notNull(),
+    links: jsonb("links").$type<StaffBinding[]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("staff_active")
+      .on(t.active)
+      .where(sql`${t.active} = true`),
+  ],
+);
+
 export const sessions = pgTable(
   "sessions",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    staffRevision: uuid("staff_revision"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     token: text("token").notNull().unique(),
     ipAddress: text("ip_address"),

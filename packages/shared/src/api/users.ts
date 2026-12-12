@@ -45,10 +45,8 @@ export const userSchema = z.object({
   name: z.string(),
   /** Null: no access (in none of the groups). */
   role: roleSchema.nullable(),
-  /** Listed in SUPERADMIN_EMAILS: always a superadmin. */
-  fromEnvironment: z.boolean(),
-  /** Where the role came from: the directory sync, the last sign-in, or SUPERADMIN_EMAILS. */
-  roleSource: z.enum(["directory", "sign_in", "environment"]).nullable(),
+  /** The directory, a verified sign-in claim, or an explicit local assignment. */
+  roleSource: z.enum(["directory", "sign_in", "local"]).nullable(),
   roleCheckedAt: z.string().nullable(),
   lastSignInAt: z.string().nullable(),
   createdAt: z.string(),

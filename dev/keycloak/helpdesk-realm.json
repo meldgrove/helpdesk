@@ -85,6 +85,7 @@
       }
     },
     {
+      "id": "ac46d58e-ce5a-440e-acb9-7dd835812541",
       "username": "ada",
       "enabled": true,
       "email": "ada@example.org",
@@ -101,6 +102,7 @@
       "groups": ["/helpdesk/superadmins"]
     },
     {
+      "id": "ac46d58e-ce5a-440e-acb9-7dd835812542",
       "username": "alma",
       "enabled": true,
       "email": "alma@example.org",
@@ -117,6 +119,7 @@
       "groups": ["/helpdesk/admins"]
     },
     {
+      "id": "ac46d58e-ce5a-440e-acb9-7dd835812543",
       "username": "oscar",
       "enabled": true,
       "email": "oscar@example.org",
@@ -133,6 +136,7 @@
       "groups": ["/helpdesk/operators"]
     },
     {
+      "id": "ac46d58e-ce5a-440e-acb9-7dd835812544",
       "username": "fiona",
       "enabled": true,
       "email": "fiona@example.org",
@@ -149,6 +153,7 @@
       "groups": ["/helpdesk/operators/finance"]
     },
     {
+      "id": "ac46d58e-ce5a-440e-acb9-7dd835812545",
       "username": "erin",
       "enabled": true,
       "email": "erin@example.org",
@@ -165,6 +170,7 @@
       "groups": ["/helpdesk/employees"]
     },
     {
+      "id": "ac46d58e-ce5a-440e-acb9-7dd835812546",
       "username": "nora",
       "enabled": true,
       "email": "nora@example.org",

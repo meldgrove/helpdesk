@@ -113,6 +113,12 @@ failures with backoff (5 attempts); permanent ones (a bad token, a rejected
 address) fail at once. A Slack direct message finds the person by email and
 falls back to an email.
 
+On shutdown the worker finishes the current delivery and records its
+outcome. The next worker takes the remaining notifications. Compose allows
+one minute before a forced stop. If a send succeeds but the worker dies
+before saving the result, the next worker can send it again after the lease
+expires.
+
 ## Database restarts
 
 The Meldgrove Updater restarts PostgreSQL during updates. The worker (sending,
@@ -124,16 +130,24 @@ keeps its lease and is sent again when the lease ends (2 minutes). A database
 unreachable for more than 5 minutes is an error in Sentry, once per outage.
 Other errors are reported as before.
 
+## Keycloak restarts
+
+When Keycloak cannot be reached or returns HTTP 502, 503 or 504, the
+scheduled directory sync logs a warning and tries again at the next
+interval. With Sentry enabled, two consecutive failed runs trigger a cron
+alert. A rejected service account or missing permission still logs an error.
+
 ## Sign-in and roles
 
-Better Auth runs the OpenID Connect flow (generic OAuth, PKCE). Before a
-session starts, the directory module (`directory/index.ts`) decides the role:
-from the Keycloak Admin API (`DIRECTORY=keycloak`) or from the groups claim of
-the verified ID token or the userinfo response (`DIRECTORY=oidc`), with
-`SUPERADMIN_EMAILS` first. No role, no session. With Keycloak, it also syncs
-everyone in the groups every 15 minutes. Only this module reads `DIRECTORY`.
-`auth/resolve.ts` turns a session into the request's principal and checks the
-role on every request.
+Better Auth verifies the ID token and uses PKCE. The callback and session
+belong to one revision of the [reviewed account mapping](identity-and-access.md).
+Sign-in uses the issuer and subject, with automatic sign-up and email linking
+disabled. The directory checks one explicit group source, or the operator
+assigns local roles. The Keycloak sync updates only mapped subjects.
+`auth/resolve.ts` checks the active revision, session age and current role
+on every request. A role change revokes sessions. No provider tokens are
+kept. The worker checks that personal notification recipients still have
+access before delivery.
 
 ## Web app
 

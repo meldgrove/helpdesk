@@ -3,7 +3,7 @@ import { defineMessages } from "@/i18n";
 export const messages = defineMessages({
   en: {
     title: "People",
-    description: "Everyone who signed in or is in a role group, with their role.",
+    description: "Helpdesk accounts and their roles.",
     accessLabel: "Show",
     accessWith: "With access",
     accessWithout: "Without access",
@@ -17,22 +17,24 @@ export const messages = defineMessages({
     colChecked: "Role checked",
     sourceDirectory: "Directory sync",
     sourceSignIn: "Sign-in",
-    sourceEnvironment: "SUPERADMIN_EMAILS",
-    environmentHint: "Listed in SUPERADMIN_EMAILS: always a superadmin.",
+    sourceLocal: "Local assignment",
+    modeLocal: "The organization assigns Helpdesk roles locally. Sign-in still requires OpenID Connect.",
+    changeLocal: "Ask a server administrator to review assignments with the staff command.",
     emptyWith: "No one with access yet",
     emptyWithout: "No one without access",
     emptyAll: "No people yet",
     emptySearch: "No one matches “{q}”",
-    emptyOidc: "People appear here after their first sign-in.",
-    emptyKeycloak: "People appear here after the next directory sync or their first sign-in.",
+    emptyOidc: "Assigned accounts get a role after their first sign-in.",
+    emptyKeycloak: "Assigned accounts get a role after the next sync or sign-in.",
     directory: "Directory",
     modeKeycloak:
-      "Roles come from Keycloak groups, synced every {minutes} minutes and at each sign-in. Everyone in the groups can be assigned right away.",
+      "Roles come from Keycloak groups, synced every {minutes} minutes and at each sign-in. Mapped staff can be assigned before their first sign-in.",
     modeKeycloakNoInterval:
-      "Roles come from Keycloak groups, synced regularly and at each sign-in. Everyone in the groups can be assigned right away.",
-    modeOidc: "Roles come from the groups claim at each sign-in. People appear after their first sign-in.",
+      "Roles come from Keycloak groups, synced regularly and at each sign-in. Mapped staff can be assigned before their first sign-in.",
+    modeOidc:
+      "Roles come from the groups claim at each sign-in. Mapped accounts get a role after their first sign-in.",
     changeRoles:
-      "To change someone's role, add them to a group or remove them from it in the identity provider. Roles can't be changed here.",
+      "Ask a server administrator to map the account, then assign a group in the identity provider.",
     groups: "Group for each role",
     noGroup: "Not set",
     lastSync: "Last sync",

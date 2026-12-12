@@ -34,6 +34,6 @@ export function roleFromGroups(memberOf: readonly string[], groups = roleGroups(
 /** A groups claim as a list: an array of strings, or one string. */
 export function claimGroups(value: unknown): string[] {
   if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string");
+  if (Array.isArray(value) && value.every((item) => typeof item === "string")) return value;
   return [];
 }

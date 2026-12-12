@@ -1,15 +1,15 @@
-import { and, eq, isNotNull, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { highestRole, type Role } from "@helpdesk/shared/roles";
 import type { DirectoryStatus } from "@helpdesk/shared/api/integrations";
-import { config } from "../config";
+import { currentPolicy } from "../auth/policy";
 import { getDb, type DbOrTx } from "../db/client";
-import { settings, users } from "../db/schema";
+import { settings, users, staffRevisions } from "../db/schema";
 import { putSetting } from "../core/settings";
 import { logger } from "../logger";
 import { roleGroups } from "./groups";
-import { displayNameOf, type KeycloakClient, type KeycloakUser } from "./keycloak";
-import { grantedRole } from "./superadmins";
+import { type KeycloakClient, type KeycloakUser } from "./keycloak";
+import { saveRole } from "./sign-in";
 
 const lastSyncSchema = z.object({
   at: z.string(),
@@ -25,7 +25,8 @@ export async function directoryStatus(
 ): Promise<DirectoryStatus> {
   const settingsRow = await db.select().from(settings).where(eq(settings.key, "directory"));
   const lastSync = lastSyncSchema.safeParse(settingsRow[0]?.value);
-  const groups = roleGroups();
+  const groups =
+    mode === "local" ? { requester: null, operator: null, admin: null, superadmin: null } : roleGroups();
   return {
     mode,
     groups: {
@@ -35,20 +36,19 @@ export async function directoryStatus(
       superadmin: groups.superadmin,
     },
     syncMinutes,
-    lastSync: lastSync.success ? lastSync.data : null,
+    lastSync: mode === "keycloak" && lastSync.success ? lastSync.data : null,
   };
 }
 
 type Found = { user: KeycloakUser; roles: Set<Role> };
 
-/**
- * DIRECTORY=keycloak: reads the members of every role group and updates
- * everyone's role, so all operators can be assigned before they ever sign
- * in. People who left every group lose their role. Runs in one transaction
- * under a lock, so two processes never sync at once.
- */
+/** A directory can grant roles only to reviewed subjects of the active issuer.
+ * A replacement while a sync is running invalidates its results. */
 export async function syncDirectory(client: KeycloakClient): Promise<{ people: number }> {
   const db = getDb();
+  const active = await currentPolicy(db);
+  if (!active || active.policy.mode !== "keycloak") return { people: 0 };
+  const started = new Date();
   try {
     const found = new Map<string, Found>();
     for (const [role, path] of Object.entries(roleGroups()) as [Role, string | null][]) {
@@ -59,9 +59,6 @@ export async function syncDirectory(client: KeycloakClient): Promise<{ people: n
         found.set(id, entry);
       }
     }
-    const people = [...found.values()].filter(
-      (entry) => entry.user.enabled !== false && entry.user.email?.includes("@"),
-    );
     const count = await db.transaction(async (tx) => {
       const [lock] = await tx
         .execute<{ locked: boolean }>(
@@ -69,57 +66,32 @@ export async function syncDirectory(client: KeycloakClient): Promise<{ people: n
         )
         .then((result) => result.rows);
       if (!lock?.locked) return null;
-      const superadmins = config().superadminEmails;
-      for (const { user, roles } of people) {
-        const email = user.email!.trim().toLowerCase();
-        const name = displayNameOf(user);
-        const [existing] = await tx
-          .select({ id: users.id, email: users.email, directoryId: users.directoryId })
+      const [live] = await tx
+        .select({ id: staffRevisions.id })
+        .from(staffRevisions)
+        .where(and(eq(staffRevisions.id, active.id), eq(staffRevisions.active, true)))
+        .for("share");
+      if (!live) return null;
+      let assigned = 0;
+      for (const link of active.links) {
+        const [user] = await tx
+          .select()
           .from(users)
-          .where(or(eq(users.directoryId, user.id), eq(users.email, email)))
-          .orderBy(sql`(${users.directoryId} = ${user.id}) desc nulls last`)
-          .limit(1);
-        const values = {
-          name,
-          ...grantedRole(email, highestRole(roles), "directory"),
-          roleCheckedAt: new Date(),
-          directoryId: user.id,
-          updatedAt: new Date(),
-        };
-        if (existing) {
-          // A new email address only when no one else has it.
-          const [taken] =
-            existing.email === email
-              ? []
-              : await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
-          await tx
-            .update(users)
-            .set({ ...values, ...(taken ? {} : { email }) })
-            .where(eq(users.id, existing.id));
-        } else {
-          await tx.insert(users).values({ email, ...values });
-        }
+          .where(and(eq(users.id, link.userId), eq(users.directoryId, link.subject)))
+          .for("update");
+        if (!user || (user.roleCheckedAt && user.roleCheckedAt > started)) continue;
+        const entry = found.get(link.subject);
+        const role = entry && entry.user.enabled !== false ? highestRole(entry.roles) : null;
+        await saveRole(tx, user, role, "directory", started);
+        if (role) assigned++;
       }
-      // Everyone else the directory gave a role to has left the groups.
-      const ids = people.map((entry) => entry.user.id);
-      await tx
-        .update(users)
-        .set({ role: null, roleSource: null, roleCheckedAt: new Date(), updatedAt: new Date() })
-        .where(
-          and(
-            eq(users.roleSource, "directory"),
-            isNotNull(users.role),
-            ids.length > 0 ? notInArray(users.directoryId, ids) : sql`true`,
-            superadmins.length > 0 ? notInArray(users.email, superadmins) : sql`true`,
-          ),
-        );
       await putSetting(tx, "directory", {
-        at: new Date().toISOString(),
+        at: started.toISOString(),
         ok: true,
-        message: `Synced ${people.length} people`,
-        people: people.length,
+        message: `Synced ${assigned} people`,
+        people: assigned,
       });
-      return people.length;
+      return assigned;
     });
     if (count === null) {
       logger.info("directory sync skipped: another process is syncing");
@@ -128,7 +100,7 @@ export async function syncDirectory(client: KeycloakClient): Promise<{ people: n
     logger.info({ people: count }, "directory synced");
     return { people: count };
   } catch (error) {
-    const message = error instanceof Error ? error.message.slice(0, 300) : "Unknown error";
+    const message = "Could not read the Keycloak role groups.";
     await putSetting(db, "directory", { at: new Date().toISOString(), ok: false, message, people: 0 }).catch(
       () => undefined,
     );

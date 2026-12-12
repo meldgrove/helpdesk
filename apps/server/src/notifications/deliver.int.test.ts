@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { notifications, users } from "../db/schema";
+import { config } from "../config";
+import { directoryFingerprint } from "../auth/policy";
+import { notifications, users, staffRevisions } from "../db/schema";
 import { encryptSecret } from "../core/crypto";
 import { putSetting } from "../core/settings";
 import { isDatabaseUnavailable } from "../db/outage";
@@ -55,7 +57,47 @@ async function queue(values: Partial<typeof notifications.$inferInsert> = {}) {
 const stateOf = async (id: string) =>
   (await getDb().select().from(notifications).where(eq(notifications.id, id)))[0]!;
 
+async function assign(userId: string) {
+  await getDb()
+    .insert(staffRevisions)
+    .values({
+      links: [{ userId, subject: "known" }],
+      policy: {
+        issuer: config().OIDC_ISSUER,
+        clientId: config().OIDC_CLIENT_ID,
+        mode: "oidc",
+        source: "id_token",
+        maxAgeSeconds: 600,
+        directory: directoryFingerprint(),
+      },
+    });
+  await getDb()
+    .update(users)
+    .set({ roleCheckedAt: new Date(), directoryId: "known" })
+    .where(eq(users.id, userId));
+}
+
 describe("deliverDue", () => {
+  it("skips queued assignments after a downgrade, directory expiry, or offboarding", async () => {
+    await setUpIntegrations(getDb());
+    const recipient = await createUser("operator");
+    await assign(recipient.id);
+    for (const values of [
+      { role: "requester" },
+      { role: "operator", roleCheckedAt: new Date(0) },
+      { role: null },
+    ]) {
+      const item = await queue({
+        kind: "ticket_assigned",
+        recipientUserId: recipient.id,
+        recipient: recipient.email,
+      });
+      await getDb().update(users).set(values).where(eq(users.id, recipient.id));
+      await deliverDue();
+      expect((await stateOf(item.id)).status).toBe("skipped");
+    }
+    expect(calls).toHaveLength(0);
+  });
   it("claims each notification just before sending it", async () => {
     await setUpIntegrations(getDb());
     const first = await queue({ nextAttemptAt: new Date(0) });
@@ -158,6 +200,7 @@ describe("deliverDue", () => {
   it("finds a person's Slack account by email for direct messages and remembers it", async () => {
     await setUpIntegrations(getDb());
     const oscar = await createUser("operator", { email: "oscar@example.org", notifyVia: "slack" });
+    await assign(oscar.id);
     const dm = await queue({
       channel: "slack_dm",
       recipient: "oscar@example.org",

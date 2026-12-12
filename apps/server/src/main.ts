@@ -4,7 +4,7 @@ import { logger } from "./logger";
 import { closeDb, getDb } from "./db/client";
 import { runMigrations } from "./db/migrate";
 import { createApp } from "./http/app";
-import { ensureEnvironmentSuperadmins } from "./directory";
+import { currentPolicy } from "./auth/policy";
 import { ensureDefaults } from "./core/seed";
 import { flushErrorReports } from "./error-reporting";
 import { startWebJobs, startWorker, type Stop } from "./worker";
@@ -30,7 +30,8 @@ async function main() {
   const stops: Stop[] = [];
   if (role === "all" || role === "web") {
     await ensureDefaults(getDb());
-    await ensureEnvironmentSuperadmins(getDb());
+    if (!(await currentPolicy(getDb())))
+      logger.warn("staff sign-in locked: review the provider and run cli staff plan");
     const app = createApp();
     server = serve({ fetch: app.fetch, port: settings.PORT, hostname: settings.HOST }, (info) => {
       logger.info({ port: info.port, url: settings.APP_URL }, "web app listening");

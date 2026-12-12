@@ -22,21 +22,19 @@ Meldgrove IAM, the form and the categories are set up in the app, not here
 
 See [Identity and access](identity-and-access.md).
 
-| Variable                 | Default                 | Description                                                                                             |
-| ------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------- |
-| `DIRECTORY`              | `oidc`                  | Where roles come from: `keycloak` (Admin API) or `oidc` (the groups claim of the sign-in).              |
-| `GROUP_REQUESTERS`       | `/helpdesk/employees`   | Members (and members of subgroups) may send requests. `-` turns the role off.                           |
-| `GROUP_OPERATORS`        | `/helpdesk/operators`   | Operators work on tickets.                                                                              |
-| `GROUP_ADMINS`           | `/helpdesk/admins`      | Admins also edit the form and categories.                                                               |
-| `GROUP_SUPERADMINS`      | `/helpdesk/superadmins` | Superadmins also set up email, Slack and the directory.                                                 |
-| `SUPERADMIN_EMAILS`      |                         | Comma-separated addresses that are always superadmins: the first sign-in and the way back in.           |
-| `OIDC_GROUPS_CLAIM`      | `groups`                | `DIRECTORY=oidc`: the claim with the groups; a dotted name reads a nested claim (`realm_access.roles`). |
-| `KEYCLOAK_CLIENT_ID`     | `OIDC_CLIENT_ID`        | `DIRECTORY=keycloak`: the client whose service account reads users and groups.                          |
-| `KEYCLOAK_CLIENT_SECRET` | `OIDC_CLIENT_SECRET`    | Its secret.                                                                                             |
-| `DIRECTORY_SYNC_MINUTES` | `15`                    | `DIRECTORY=keycloak`: how often everyone's roles are synced (also at each sign-in).                     |
-| `OIDC_PROVIDER_NAME`     | `single sign-on`        | Shown on the sign-in button ("Sign in with …").                                                         |
-| `OIDC_SCOPES`            | `openid email profile`  | Scopes to request; add `groups` if your provider needs it for the groups claim.                         |
-| `OIDC_PKCE`              | `true`                  | Proof Key for Code Exchange; turn off only for providers that reject it.                                |
+| Variable                 | Default                 | Description                                                                                                         |
+| ------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `DIRECTORY`              | `oidc`                  | Where roles come from: `keycloak` (Admin API), `oidc` (one verified group claim) or `local` (reviewed assignments). |
+| `GROUP_REQUESTERS`       | `/helpdesk/employees`   | Members (and members of subgroups) may send requests. `-` turns the role off.                                       |
+| `GROUP_OPERATORS`        | `/helpdesk/operators`   | Operators work on tickets.                                                                                          |
+| `GROUP_ADMINS`           | `/helpdesk/admins`      | Admins also edit the form and categories.                                                                           |
+| `GROUP_SUPERADMINS`      | `/helpdesk/superadmins` | Superadmins also set up email, Slack and the directory.                                                             |
+| `OIDC_GROUPS_CLAIM`      | `groups`                | `DIRECTORY=oidc`: the claim with the groups; a dotted name reads a nested claim (`realm_access.roles`).             |
+| `KEYCLOAK_CLIENT_ID`     | `OIDC_CLIENT_ID`        | `DIRECTORY=keycloak`: the client whose service account reads users and groups.                                      |
+| `KEYCLOAK_CLIENT_SECRET` | `OIDC_CLIENT_SECRET`    | Its secret.                                                                                                         |
+| `DIRECTORY_SYNC_MINUTES` | `15`                    | `DIRECTORY=keycloak`: how often everyone's roles are synced (also at each sign-in).                                 |
+| `OIDC_PROVIDER_NAME`     | `single sign-on`        | Shown on the sign-in button ("Sign in with …").                                                                     |
+| `OIDC_SCOPES`            | `openid email profile`  | Scopes to request; add `groups` if your provider needs it for the groups claim.                                     |
 
 ## The app
 

@@ -18,7 +18,7 @@ const messages = defineMessages({
     description: "Send requests and follow them up.",
     signInWith: "Sign in with {name}",
     signInSso: "Sign in",
-    noAccess: "This account has no access. Ask your IT team to add you to a helpdesk group.",
+    noAccess: "This account has no access. Ask your IT team to check your Helpdesk assignment.",
     failed: "Sign-in failed. Try again.",
   },
 });

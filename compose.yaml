@@ -83,6 +83,8 @@ services:
     <<: *app
     command: ["worker"]
     restart: unless-stopped
+    # Allow an email or Slack delivery in progress to finish.
+    stop_grace_period: 1m
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -106,7 +108,7 @@ services:
   # does not become healthy. Its API (port 8080) is only for the app: never
   # publish it.
   updater:
-    image: ghcr.io/meldgrove/updater:0.2
+    image: ghcr.io/meldgrove/updater:${UPDATER_VERSION:-0.2}
     restart: unless-stopped
     environment:
       IMAGE: *image

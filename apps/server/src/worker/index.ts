@@ -8,6 +8,7 @@ import { monitored } from "../error-reporting";
 import { deliverDue, pruneNotifications } from "../notifications/deliver";
 import { NOTIFY_CHANNEL } from "../notifications/enqueue";
 import { directory } from "../directory";
+import { DirectoryUnavailableError } from "../directory/keycloak";
 import { pruneUnusedUploads } from "../attachments/storage";
 import { syncIdentityRequests } from "../identity/service";
 
@@ -35,6 +36,9 @@ function every({ task, monitor, minutes, firstDelayMs }: Schedule, job: () => Pr
       .catch((error: unknown) => {
         // The outage itself is reported once, by `databaseOutage`.
         if (isDatabaseUnavailable(error)) logger.warn({ err: error, task }, "scheduled job gave up");
+        // The cron monitor still alerts after two consecutive failures.
+        else if (error instanceof DirectoryUnavailableError)
+          logger.warn({ err: error, task }, "scheduled job failed: Keycloak unavailable");
         else logger.error({ err: error, task }, "scheduled job failed");
       })
       .finally(() => {
@@ -57,14 +61,15 @@ function every({ task, monitor, minutes, firstDelayMs }: Schedule, job: () => Pr
  * warnings and tries again with backoff (`db/outage.ts`).
  */
 export function startWorker(): Stop {
-  let stopped = false;
+  const stopping = new AbortController();
+  const { signal } = stopping;
   let wake: (() => void) | undefined;
   let unlisten: (() => void) | undefined;
   let listenFailures = 0;
   let listenTimer: NodeJS.Timeout | undefined;
 
   const listenLater = () => {
-    if (stopped || listenTimer) return;
+    if (signal.aborted || listenTimer) return;
     listenFailures += 1;
     listenTimer = setTimeout(() => {
       listenTimer = undefined;
@@ -94,7 +99,7 @@ export function startWorker(): Stop {
       client.on("error", onError);
       await client.query(`listen ${NOTIFY_CHANNEL}`);
       if (released) return;
-      if (stopped) {
+      if (signal.aborted) {
         release();
         return;
       }
@@ -110,11 +115,11 @@ export function startWorker(): Stop {
   const heartbeat = config().WORKER_HEARTBEAT_FILE;
   const loop = (async () => {
     let failures = 0;
-    while (!stopped) {
+    while (!signal.aborted) {
       if (heartbeat) await writeFile(heartbeat, "").catch(() => undefined);
       let waitMs = POLL_MS;
       try {
-        const handled = await deliverDue();
+        const handled = await deliverDue(undefined, signal);
         failures = 0;
         databaseOutage.succeeded();
         if (handled > 0) continue;
@@ -127,7 +132,7 @@ export function startWorker(): Stop {
           logger.error({ err: error, task: "deliver" }, "sending notifications failed");
         }
       }
-      if (stopped) break;
+      if (signal.aborted) break;
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, waitMs);
         wake = () => {
@@ -178,7 +183,7 @@ export function startWorker(): Stop {
   logger.info({ directory: mode }, "worker started");
 
   return async () => {
-    stopped = true;
+    stopping.abort();
     clearTimeout(listenTimer);
     wake?.();
     await Promise.all([loop, ...stops.map((stop) => stop())]);

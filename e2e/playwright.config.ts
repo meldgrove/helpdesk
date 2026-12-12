@@ -34,7 +34,7 @@ export default defineConfig({
     reuseExistingServer: false,
     stdout: "pipe",
     env: {
-      NODE_ENV: "production",
+      NODE_ENV: "test",
       PORT: String(PORT),
       APP_URL: `http://localhost:${PORT}`,
       DATABASE_URL: "postgres://helpdesk:helpdesk@localhost:55448/helpdesk_e2e",

@@ -8,6 +8,7 @@ import type { AppEnv } from "./env";
 import { AppError, zodFieldErrors } from "./errors";
 import { authenticate, requestId, requestLog, sameOrigin } from "./middleware";
 import { webApp } from "./static";
+import { withStaffRequest } from "../auth/sign-in";
 import { auth } from "../auth/auth";
 import { CLIENT_IP_HEADER, clientIp } from "./client-ip";
 import { API_MODULES } from "../modules";
@@ -90,14 +91,16 @@ export function createApp() {
     headers.set(CLIENT_IP_HEADER, clientIp(c) ?? "unknown");
     const body = c.req.method === "GET" ? undefined : c.req.raw.body;
     try {
-      return await auth().handler(
-        new Request(c.req.raw.url, {
-          method: c.req.method,
-          headers,
-          body,
-          duplex: "half",
-          signal: c.req.raw.signal,
-        } as RequestInit),
+      return await withStaffRequest(() =>
+        auth().handler(
+          new Request(c.req.raw.url, {
+            method: c.req.method,
+            headers,
+            body,
+            duplex: "half",
+            signal: c.req.raw.signal,
+          } as RequestInit),
+        ),
       );
     } catch {
       // Auth failures can contain credentials or provider responses.

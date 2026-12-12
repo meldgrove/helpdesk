@@ -14,9 +14,10 @@ notes; requesters follow their requests and get emails at each step.
 - **Tickets**: assignment, due dates, replies and internal notes, files,
   activity history. A requester's reply to a done request reopens it for 14
   days.
-- **Roles from your sign-in**: requester, operator, admin and superadmin
-  come from Keycloak groups (read through the Admin API) or from the groups
-  claim of any OpenID Connect provider.
+- **Access** requires OpenID Connect and a
+  [reviewed assignment](docs/identity-and-access.md). Requester, operator,
+  admin and superadmin roles come from provider groups or explicit local
+  assignments.
 - **Email and Slack**: requesters get emails when a request is received,
   answered and done; new tickets are posted to a Slack channel; assignees
   hear about their tickets by email or Slack direct message. Email over
@@ -39,6 +40,10 @@ You need Docker and Node.js 26.
 docker compose -f compose.dev.yaml up -d   # PostgreSQL, Keycloak with test users, Mailpit
 cp .env.example .env.local
 npm ci
+npm run db:migrate
+npm run cli -- staff plan < dev/staff.json
+# On a fresh database replace HASH with the reviewed plan's review value.
+npm run cli -- staff apply --review HASH < dev/staff.json
 npm run dev
 ```
 

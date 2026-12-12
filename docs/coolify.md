@@ -28,10 +28,12 @@ backups, Sentry, logs and hardening are the same as on a server: see
    (the domain), `DATABASE_URL` (the database's internal URL), new secrets
    (`openssl rand -base64 32` for `AUTH_SECRET` and `ENCRYPTION_KEY`;
    `openssl rand -hex 32` for `UPDATER_TOKEN`, which protects the update
-   service), the `OIDC_*` values, `DIRECTORY` and the groups
-   ([Identity and access](identity-and-access.md)), and your address in
-   `SUPERADMIN_EMAILS`.
-6. **Deploy**, open `APP_URL` and sign in.
+   service), the `OIDC_*` values, `DIRECTORY` and the group settings when used
+   ([Identity and access](identity-and-access.md)).
+6. **Deploy**, then [review the mapping](identity-and-access.md#review-and-assign-accounts)
+   in the `web` terminal. Run `cli staff status`, then `cli staff plan`
+   and `cli staff apply --review HASH`. Paste the mapping and press Ctrl-D
+   for each of the last two commands. Open `APP_URL` and sign in.
 7. **Continue in the app** ([Admin guide](admin-guide.md)): set up email and
    Slack, then the categories and the form. Email, Slack and Meldgrove IAM
    can also be set in a terminal instead:

@@ -11,7 +11,7 @@ import { TEST_DATABASE_URL } from "./env";
 export async function resetDatabase() {
   await getDb().execute(sql`
     truncate table identity_requests, notifications, attachments, ticket_events, ticket_messages, tickets, categories, form_versions,
-      audit_log, settings, sessions, accounts, verifications, auth_rate_limits, users
+      audit_log, settings, staff_revisions, sessions, accounts, verifications, auth_rate_limits, users
       restart identity cascade
   `);
   await ensureDefaults(getDb());
@@ -80,11 +80,15 @@ let app: ReturnType<typeof createApp> | undefined;
 export async function request(
   method: string,
   path: string,
-  options: { userId?: string; body?: unknown; form?: FormData } = {},
+  options: { userId?: string; body?: unknown; form?: FormData; headers?: Record<string, string> } = {},
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test responses are read loosely
 ): Promise<{ status: number; body: any; headers: Headers }> {
   app ??= createApp();
-  const headers: Record<string, string> = { origin: "http://localhost:3000", accept: "application/json" };
+  const headers: Record<string, string> = {
+    origin: "http://localhost:3000",
+    accept: "application/json",
+    ...options.headers,
+  };
   if (options.userId) headers["x-test-user"] = options.userId;
   if (options.body !== undefined) headers["content-type"] = "application/json";
   const response = await app.request(path, {

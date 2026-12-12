@@ -74,16 +74,15 @@ const schema = z
     OIDC_CLIENT_SECRET: z.string().min(1),
     OIDC_PROVIDER_NAME: withDefault(z.string().max(40), "single sign-on"),
     OIDC_SCOPES: withDefault(z.string(), "openid email profile"),
-    /** Proof Key for Code Exchange; turn off only for providers that reject it. */
-    OIDC_PKCE: flag(true),
     /**
      * Where roles come from:
      * - keycloak: the Keycloak Admin API, synced every DIRECTORY_SYNC_MINUTES
      *   and at each sign-in; everyone in the groups can be assigned at once.
      * - oidc: the groups claim of the sign-in (any OpenID Connect provider);
-     *   people appear after their first sign-in.
+     *   mapped people get a role after their first sign-in.
+     * - local: roles explicitly assigned by the operator.
      */
-    DIRECTORY: withDefault(z.enum(["keycloak", "oidc"]), "oidc"),
+    DIRECTORY: withDefault(z.enum(["keycloak", "oidc", "local"]), "oidc"),
     /** The claim with a person's groups (DIRECTORY=oidc). */
     OIDC_GROUPS_CLAIM: withDefault(z.string().min(1).max(100), "groups"),
     /** Groups (paths in Keycloak) that give each role; members of subgroups count. */
@@ -95,8 +94,6 @@ const schema = z
     KEYCLOAK_CLIENT_ID: optional(z.string().min(1)),
     KEYCLOAK_CLIENT_SECRET: optional(z.string().min(1)),
     DIRECTORY_SYNC_MINUTES: withDefault(z.coerce.number().int().min(1).max(1440), 15),
-    /** Comma-separated email addresses that are always superadmins (first setup and recovery). */
-    SUPERADMIN_EMAILS: withDefault(z.string(), ""),
     /** The worker touches this file every few seconds, for container health checks. */
     WORKER_HEARTBEAT_FILE: optional(z.string()),
     /** Slack's Web API base URL; only for tests against a stand-in. */
@@ -133,15 +130,6 @@ const schema = z
     if (key.length !== 32) {
       ctx.addIssue({ code: "custom", path: ["ENCRYPTION_KEY"], message: "Must be 32 bytes, base64-encoded" });
     }
-    for (const email of splitList(value.SUPERADMIN_EMAILS)) {
-      if (!z.email().safeParse(email).success) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["SUPERADMIN_EMAILS"],
-          message: "Each entry must be an email address",
-        });
-      }
-    }
     if (value.DIRECTORY === "keycloak" && !/\/realms\/[^/]+\/?$/.test(value.OIDC_ISSUER)) {
       ctx.addIssue({
         code: "custom",
@@ -150,6 +138,7 @@ const schema = z
       });
     }
     if (
+      value.DIRECTORY !== "local" &&
       !value.GROUP_REQUESTERS &&
       !value.GROUP_OPERATORS &&
       !value.GROUP_ADMINS &&
@@ -159,14 +148,7 @@ const schema = z
     }
   });
 
-function splitList(value: string): string[] {
-  return value
-    .split(",")
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-}
-
-export type Config = z.infer<typeof schema> & { superadminEmails: string[] };
+export type Config = z.infer<typeof schema>;
 
 let cached: Config | undefined;
 
@@ -188,7 +170,6 @@ export function config(): Config {
   cached = {
     ...value,
     APP_URL: value.APP_URL.replace(/\/+$/, ""),
-    superadminEmails: splitList(value.SUPERADMIN_EMAILS),
   };
   return cached;
 }
