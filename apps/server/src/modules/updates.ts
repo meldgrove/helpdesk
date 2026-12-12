@@ -83,7 +83,7 @@ router.post("/updates/channel", async (c) => {
       action: "update.channel",
       entityType: "update",
       entityId: channel,
-      summary: channel === "preview" ? "Switched updates to Preview" : "Switched updates to Stable",
+      summary: "Switched updates to Stable",
     });
   }
   return answer(c, response);

@@ -236,7 +236,15 @@ checks for new versions every hour, installs them once the
 Set up [backups](#backups) first: migrations run without anyone
 watching.
 
-Keep automatic updates on **Stable**. On older installations, switch
+Only **Stable** supports automatic installation. With a compatible updater
+and a refreshed host setup, administrators can confirm a single **Unstable**
+release candidate or the checked build of the current **main** commit.
+Both may contain untested features. The confirmation pins the version
+and image digest. Neither changes automatic updates. An unavailable build
+or unsupported host cannot be selected. Keep automation off if required.
+Never downgrade a migrated database.
+
+On older installations, switch
 Preview to Stable and disable external hooks that follow development
 images. The old `preview` tag stays frozen. Before changing versions,
 check the upgrade steps and database compatibility. Do not downgrade
@@ -290,7 +298,7 @@ The server installs the exact version: it writes it into `HELPDESK_VERSION`
 in `.env`, pulls the image, runs the migrations, starts the helpdesk and
 waits until it is healthy. When it does not become healthy, the server goes
 back to the version before, and the update button shows why. Superadmins
-choose the channel in the app.
+review the available releases in the app.
 
 As root in `/srv/helpdesk`:
 

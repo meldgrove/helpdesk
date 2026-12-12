@@ -55,7 +55,7 @@ describe("updates", () => {
       expect(install.status).toBe(403);
       const channel = await request("POST", "/api/v1/updates/channel", {
         userId: user.id,
-        body: { channel: "preview" },
+        body: { channel: "stable" },
       });
       expect(channel.status).toBe(403);
     }
@@ -166,23 +166,28 @@ describe("updates", () => {
   });
 
   it("switch the channel and record it", async () => {
-    const preview = updaterStatus({ channel: "preview", cooldown: null });
-    updater.respond(() => ({ body: preview }));
-
-    const response = await request("POST", "/api/v1/updates/channel", {
+    const refused = await request("POST", "/api/v1/updates/channel", {
       userId: superadmin.id,
       body: { channel: "preview" },
     });
+    expect(refused.status).toBe(400);
+    const stable = updaterStatus({ channel: "stable", cooldown: null });
+    updater.respond(() => ({ body: stable }));
+
+    const response = await request("POST", "/api/v1/updates/channel", {
+      userId: superadmin.id,
+      body: { channel: "stable" },
+    });
 
     expect(response.status).toBe(200);
-    expect(response.body.updater).toEqual(preview);
+    expect(response.body.updater).toEqual(stable);
     expect(updater.calls).toEqual([
-      { method: "POST", path: "/v1/channel", body: { channel: "preview" }, authorization: `Bearer ${TOKEN}` },
+      { method: "POST", path: "/v1/channel", body: { channel: "stable" }, authorization: `Bearer ${TOKEN}` },
     ]);
     expect(await lastAudit()).toMatchObject({
       action: "update.channel",
-      entityId: "preview",
-      summary: "Switched updates to Preview",
+      entityId: "stable",
+      summary: "Switched updates to Stable",
     });
   });
 
