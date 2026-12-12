@@ -24,7 +24,6 @@ const users: User[] = [
     email: "kim@example.org",
     name: "Kim Example",
     role: "operator",
-    fromEnvironment: false,
     roleSource: "directory",
     roleCheckedAt: "2026-11-16T09:00:00.000Z",
     lastSignInAt: null,
@@ -35,7 +34,6 @@ const users: User[] = [
     email: "former@example.org",
     name: "",
     role: null,
-    fromEnvironment: false,
     roleSource: "sign_in",
     roleCheckedAt: null,
     lastSignInAt: "2026-10-01T10:00:00.000Z",
@@ -101,6 +99,19 @@ describe("PeoplePage", () => {
     expect(within(former).getByText("Sign-in")).toBeInTheDocument();
     expect(screen.getByText(/synced every 15 minutes and at each sign-in/)).toBeInTheDocument();
     expect(screen.getByText("/helpdesk/operators")).toBeInTheDocument();
+  });
+
+  it("explains reviewed local assignments without provider group controls", async () => {
+    routeFetch({
+      "GET /api/v1/me": { body: superadmin },
+      "GET /api/v1/users": { body: { items: [{ ...users[0], roleSource: "local" }] } },
+      "GET /api/v1/directory": { body: { ...keycloak, mode: "local", syncMinutes: null, lastSync: null } },
+    });
+    renderPage();
+    expect(await screen.findByText("Local assignment")).toBeInTheDocument();
+    expect(await screen.findByText(/Sign-in still requires OpenID Connect/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sync now" })).not.toBeInTheDocument();
+    expect(screen.queryByText("/helpdesk/operators")).not.toBeInTheDocument();
   });
 
   it("syncs the directory and lists people again", async () => {

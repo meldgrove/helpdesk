@@ -663,19 +663,3 @@ describe("categories", () => {
     ).toBe(403);
   });
 });
-
-describe("SUPERADMIN_EMAILS", () => {
-  it("takes the role from addresses no longer listed", async () => {
-    const { ensureEnvironmentSuperadmins } = await import("../directory");
-    const former = await createUser("superadmin", { email: "former@example.org" });
-    await getDb().update(users).set({ roleSource: "environment" }).where(eq(users.id, former.id));
-    await ensureEnvironmentSuperadmins(getDb());
-    const [after] = await getDb().select().from(users).where(eq(users.id, former.id));
-    expect(after).toMatchObject({ role: null, roleSource: null });
-    const [root] = await getDb().select().from(users).where(eq(users.email, "root@example.org"));
-    expect(root).toMatchObject({ role: "superadmin", roleSource: "environment" });
-    // People with a role from their groups keep it.
-    const [stays] = await getDb().select().from(users).where(eq(users.id, admin.id));
-    expect(stays!.role).toBe("admin");
-  });
-});

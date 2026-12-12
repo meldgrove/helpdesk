@@ -12,6 +12,10 @@ You need Node.js 26 and Docker.
 docker compose -f compose.dev.yaml up -d   # PostgreSQL 18, Keycloak, Mailpit
 cp .env.example .env.local
 npm ci
+npm run db:migrate
+npm run cli -- staff plan < dev/staff.json
+# On a fresh database replace HASH with the reviewed plan's review value.
+npm run cli -- staff apply --review HASH < dev/staff.json
 npm run dev
 ```
 

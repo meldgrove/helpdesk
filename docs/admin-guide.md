@@ -1,13 +1,12 @@
 # Admin guide
 
 For admins and superadmins: the request form, categories, email, Slack,
-Meldgrove IAM, people and updates. Roles come from the sign-in provider's groups
+Meldgrove IAM, people and updates. Roles come from provider groups or local assignments
 ([Identity and access](identity-and-access.md)).
 
 ## First steps
 
-1. Sign in with an address in `SUPERADMIN_EMAILS` (or as a member of the
-   superadmin group).
+1. Sign in as the [assigned superadmin](identity-and-access.md#review-and-assign-accounts).
 2. **Integrations** (superadmins): set up email, so requesters hear about
    their requests, and Slack, if you want new tickets in a channel. Whoever
    runs the server can set email, Slack and IAM with `cli settings` instead
@@ -136,8 +135,8 @@ key goes only to the address it was entered for.
 ## People
 
 The **People** page lists everyone the app knows, with their role and where
-it came from (directory sync, sign-in or `SUPERADMIN_EMAILS`). Roles change
-in the sign-in provider, not here. With Keycloak, superadmins can check the
+it came from (directory sync, sign-in or local assignment). Change roles
+in the provider or through the server operator in local mode. With Keycloak, superadmins can check the
 connection and sync now.
 
 ## Updates (superadmins)

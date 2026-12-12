@@ -6,6 +6,7 @@ import { email } from "./email";
 import { iam } from "./iam";
 import { UsageError, type CliIo } from "./io";
 import { settingsCommand, type Setting } from "./settings";
+import { staffCommand } from "./staff";
 import { slack } from "./slack";
 
 /** The settings of Admin › Integrations, in the page's order. */
@@ -21,6 +22,10 @@ function help(): string {
 In a terminal of the app's container (Coolify): cli <command>
 
 Commands:
+  cli staff status                         inspect app IDs and assignments
+  cli staff plan < staff.json              review an identity mapping
+  cli staff apply --review HASH < staff.json   activate a reviewed mapping
+  cli staff rollback --revision UUID        restore the preceding mapping
   cli settings list [--json]              every setting: set, not set or incomplete, with hints
   cli settings show <name>                the setting as JSON, as the admin page reads it
   cli settings show slack --channels      the channels the Slack bot can see
@@ -85,6 +90,8 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
         if (rest.length > 0) throw new UsageError("help takes no arguments.");
         io.out(help());
         return 0;
+      case "staff":
+        return await staffCommand(rest, io);
       case "settings":
         return await settingsCommand(rest, io, SETTINGS);
       case undefined:

@@ -126,14 +126,15 @@ Other errors are reported as before.
 
 ## Sign-in and roles
 
-Better Auth runs the OpenID Connect flow (generic OAuth, PKCE). Before a
-session starts, the directory module (`directory/index.ts`) decides the role:
-from the Keycloak Admin API (`DIRECTORY=keycloak`) or from the groups claim of
-the verified ID token or the userinfo response (`DIRECTORY=oidc`), with
-`SUPERADMIN_EMAILS` first. No role, no session. With Keycloak, it also syncs
-everyone in the groups every 15 minutes. Only this module reads `DIRECTORY`.
-`auth/resolve.ts` turns a session into the request's principal and checks the
-role on every request.
+Better Auth verifies the ID token and uses PKCE. The callback and session
+belong to one revision of the [reviewed account mapping](identity-and-access.md).
+Sign-in uses the issuer and subject, with automatic sign-up and email linking
+disabled. The directory checks one explicit group source, or the operator
+assigns local roles. The Keycloak sync updates only mapped subjects.
+`auth/resolve.ts` checks the active revision, session age and current role
+on every request. A role change revokes sessions. No provider tokens are
+kept. The worker checks that personal notification recipients still have
+access before delivery.
 
 ## Web app
 
