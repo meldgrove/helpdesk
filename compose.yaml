@@ -83,6 +83,8 @@ services:
     <<: *app
     command: ["worker"]
     restart: unless-stopped
+    # Allow an email or Slack delivery in progress to finish.
+    stop_grace_period: 1m
     depends_on:
       migrate:
         condition: service_completed_successfully

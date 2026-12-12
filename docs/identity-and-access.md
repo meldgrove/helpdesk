@@ -63,6 +63,9 @@ and can never grant a role, create a link or change an existing account.
    ID to preserve tickets, assignments, attachments and audit history.
    For both group modes include the first superadmin and verify the
    corresponding group membership. The mapping alone confers no role.
+   Include existing directory users even if they have never signed in.
+   Before upgrading from `SUPERADMIN_EMAILS`, verify the superadmin's
+   membership in `GROUP_SUPERADMINS` at the provider.
 4. Include every assigned or active account in `assignments` or put its app
    ID in `unassigned` to remove access. An empty `assignments` list can
    revoke all access after setup. Initial migrations and provider changes
