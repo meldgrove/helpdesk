@@ -100,7 +100,7 @@ services:
 
   # Automatic updates and the superadmins' update button (docs/deployment.md):
   # installs nothing until the server runs `updater host-setup`. Then
-  # superadmins choose Stable or Preview in the app, and for each installation
+  # for each Stable installation
   # the server writes the version into HELPDESK_VERSION, pulls it, runs
   # `docker compose up --wait`, and goes back to the version before when it
   # does not become healthy. Its API (port 8080) is only for the app: never

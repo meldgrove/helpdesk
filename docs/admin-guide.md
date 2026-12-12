@@ -151,9 +151,9 @@ the server first. When an update fails, the icon turns into a warning with
 the reason, and the version before keeps running.
 
 **Administration → Updates** shows the installed version and when updates
-install, and sets the channel: **Stable** (releases) or **Preview** (every
-change before it is released; new features first, and now and then a new
-bug). Switching back to Stable keeps the preview until a release is newer.
+install. Keep automatic updates on **Stable**. If an older installation
+still offers Preview, switch it to Stable. Check database compatibility
+before replacing an installed development build.
 When the update service takes requests without a token, the page warns
 (updater 0.2.4 and later):
 [Protect the update service](deployment.md#protect-the-update-service).
