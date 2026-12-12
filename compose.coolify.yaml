@@ -93,7 +93,7 @@ services:
   # installs, so superadmins cannot choose the channel in the app. Its API
   # (port 8080) is only for the app: never publish it.
   updater:
-    image: ghcr.io/meldgrove/updater:0.2
+    image: ghcr.io/meldgrove/updater:${UPDATER_VERSION:-0.2}
     pull_policy: always
     restart: unless-stopped
     environment:
