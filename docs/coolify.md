@@ -65,10 +65,10 @@ image.
 
 ## Automatic updates
 
-Coolify installs the image that the tag in `HELPDESK_VERSION` points to: a
-series such as `0.1` (releases without upgrade steps), `latest` (every
-release), or `preview` (the Preview channel). The tag decides the channel;
-the app cannot change it. `UPDATE_COOLDOWN`, `UPDATE_WINDOW` and `TZ` work as
+Set `HELPDESK_VERSION` to a release series such as `0.1` for automatic
+updates within that series. The old `preview` tag stays frozen. Check
+upgrade steps and database compatibility before changing the tag.
+`UPDATE_COOLDOWN`, `UPDATE_WINDOW` and `TZ` work as
 on a server ([Automatic updates](deployment.md#automatic-updates)). Set up
 backups first: migrations run without anyone watching.
 
