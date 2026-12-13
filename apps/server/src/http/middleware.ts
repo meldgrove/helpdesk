@@ -65,6 +65,18 @@ export function requireUser(c: Context<AppEnv>): UserPrincipal {
 export function requireRole(c: Context<AppEnv>, role: Role): UserPrincipal {
   const principal = requireUser(c);
   if (!hasRole(principal.role, role)) throw forbidden(FORBIDDEN[role]);
+  const sensitive =
+    role === "admin" ||
+    role === "superadmin" ||
+    (role === "operator" && c.req.path.includes("/identity-requests"));
+  if (
+    config().IAM_NATIVE &&
+    sensitive &&
+    !SAFE_METHODS.has(c.req.method) &&
+    c.req.path !== "/api/v1/updates/check" &&
+    (principal.nativeFreshUntil ?? 0) <= Date.now()
+  )
+    throw new AppError(403, "reauth_required", "Verify your identity with IAM and try again.");
   return principal;
 }
 

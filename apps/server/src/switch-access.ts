@@ -1,3 +1,4 @@
+import { nativeAccess } from "./auth/native";
 import { eq, type SQL } from "drizzle-orm";
 import { roleSchema } from "@helpdesk/shared/roles";
 import { configured } from "./auth/policy";
@@ -9,32 +10,31 @@ type Identity = { issuer: string; subject: string };
 /** Match the active, reviewed subject and check access in one database snapshot. */
 async function staff(where: SQL) {
   const [row] = await getDb()
-    .select({
-      id: users.id,
-      subject: users.directoryId,
-      role: users.role,
-      source: users.roleSource,
-      checkedAt: users.roleCheckedAt,
-      policy: staffRevisions.policy,
-      links: staffRevisions.links,
-    })
+    .select({ person: users, active: staffRevisions })
     .from(users)
     .innerJoin(staffRevisions, eq(staffRevisions.active, true))
     .where(where);
-  if (!row?.subject || !configured(row.policy) || !roleSchema.safeParse(row.role).success) return null;
-  const link = row.links.find((entry) => entry.userId === row.id && entry.subject === row.subject);
+  if (!row) return null;
+  const { person, active } = row;
+  if (!person.directoryId || !configured(active.policy) || !roleSchema.safeParse(person.role).success)
+    return null;
+  const link = active.links.find(
+    (entry) => entry.userId === person.id && entry.subject === person.directoryId,
+  );
   if (!link) return null;
-  if (row.policy.mode === "local") {
-    if (row.source !== "local" || row.role !== link.role) return null;
+  if (active.policy.native) {
+    if (!(await nativeAccess(getDb(), person, active))) return null;
+  } else if (active.policy.mode === "local") {
+    if (person.roleSource !== "local" || person.role !== link.role) return null;
   } else {
     if (
-      row.source !== (row.policy.mode === "keycloak" ? "directory" : "sign_in") ||
-      !row.checkedAt ||
-      row.checkedAt.getTime() <= Date.now() - row.policy.maxAgeSeconds * 1000
+      person.roleSource !== (active.policy.mode === "keycloak" ? "directory" : "sign_in") ||
+      !person.roleCheckedAt ||
+      person.roleCheckedAt.getTime() <= Date.now() - active.policy.maxAgeSeconds * 1000
     )
       return null;
   }
-  return { role: row.role, identity: { issuer: row.policy.issuer, subject: row.subject } };
+  return { role: person.role, identity: { issuer: active.policy.issuer, subject: person.directoryId } };
 }
 
 export async function switchAccess(identity: Identity): Promise<"superadmin" | "user" | null> {

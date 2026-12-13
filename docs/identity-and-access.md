@@ -1,8 +1,9 @@
 # Identity and access
 
-Everyone signs in through one OpenID Connect provider. The operator maps
-each account. Roles come from verified provider groups or explicit local
-assignments.
+Choose one sign-in provider per installation. New setups can use
+[IAM passkeys](#iam-passkeys). Existing installations continue to use
+[direct OpenID Connect](#direct-openid-connect). Both identify a person
+by the issuer and exact subject. Email never links accounts.
 
 ## Roles
 
@@ -13,13 +14,113 @@ assignments.
 | Admin      | Also: edit the form and the categories, see people and the directory status.                      |
 | Superadmin | Also manage integrations, Hub connections and updates, sync the directory and read the audit log. |
 
+## IAM passkeys
+
+Use this option on a **fresh installation**. Existing Helpdesk databases
+stay on their current provider. This feature is independent of the IAM
+integration for identity requests from tickets.
+
+1. An IAM superadmin registers a confidential Helpdesk client. Set the
+   redirect URL to `<APP_URL>/api/auth/callback/oidc`, the post-logout
+   return URL to `<APP_URL>/sign-in` and the back-channel logout URL to
+   `<APP_URL>/api/auth/backchannel-logout`. Allow authorization code flow,
+   S256 PKCE, `client_secret_post`, RS256 and the scopes `openid profile email groups`.
+   Approve the name, email and ordinary groups for this app. Mark people
+   assigned Helpdesk admin or superadmin rights for privileged recovery in
+   IAM before their first sign-in.
+2. Set the same environment for web and worker. Use exact HTTPS origins
+   without trailing slashes. Only local development and tests allow HTTP
+   on loopback. Keep the client secret private. Remove Keycloak service
+   credentials. Example values for a client registered as `helpdesk` follow.
+
+   ```dotenv
+   IAM_NATIVE=1
+   APP_URL=https://helpdesk.example.org
+   OIDC_ISSUER=https://login.example.org
+   OIDC_CLIENT_ID=helpdesk
+   OIDC_CLIENT_SECRET=replace-with-the-registered-secret
+   OIDC_PROVIDER_NAME=Meldgrove IAM
+   DIRECTORY=oidc
+   GROUP_REQUESTERS=helpdesk-requesters
+   GROUP_OPERATORS=helpdesk-operators
+   ```
+
+3. Verify the first superadmin's exact subject for this client with the
+   IAM administrator. Keep the reviewed file private. An initial
+   `staff.json` could look like this.
+
+   ```json
+   {
+     "policy": {
+       "issuer": "https://login.example.org",
+       "clientId": "helpdesk",
+       "mode": "oidc",
+       "native": true,
+       "source": "id_token",
+       "maxAgeSeconds": 600
+     },
+     "assignments": [
+       {
+         "email": "admin@example.org",
+         "name": "Administrator",
+         "subject": "verified-iam-subject",
+         "role": "superadmin"
+       }
+     ]
+   }
+   ```
+
+4. Review the plan before applying it. Replace `HASH` with the returned
+   review value.
+
+   ```sh
+   docker compose exec -T web cli staff plan < staff.json
+   docker compose exec -T web cli staff apply --review HASH < staff.json
+   docker compose exec -T web cli staff status
+   ```
+
+IAM approval and an exact group match create ordinary accounts on first
+sign-in. Operators take precedence over requesters. Set a group to `-`
+to disable its role. Set both to `-` to allow only reviewed admins and
+superadmins. Subgroups and administrative group names confer no additional
+rights. A matching email on another account blocks creation. Only a
+reviewed `admin` or `superadmin`
+assignment grants privileged access. Both the signed token and the current
+IAM status must confirm privileged recovery protection for those accounts.
+
+For later changes run `staff status` and include **all** existing links,
+including ordinary accounts created at sign-in. The `assignedRole` field
+shows the reviewed assignment even if IAM suspended the account. Use
+`{"userId":"APP-USER-UUID","subject":"IAM-SUBJECT"}` for those accounts.
+Add `role` only for an admin or superadmin. Keep a superadmin assigned.
+Move removed account IDs to `unassigned`. Each apply signs everyone out.
+An unassigned subject stays reserved and requires explicit reactivation
+with `"enable":true`. Tickets and ownership stay intact.
+
+Sessions end 12 hours after IAM authentication. Sensitive changes require
+a verification within five minutes. Follow the prompt, then retry the
+change. Helpdesk checks IAM status silently for each browser and for the
+person behind app-switcher and worker requests. Set `maxAgeSeconds` from
+60 to 600. A missing or failed response cannot extend that deadline.
+Changed groups or permissions require a new sign-in.
+
+**Sign out** ends this browser's session across IAM and its connected
+Meldgrove apps. Other devices stay signed in. Signed logout messages can
+also revoke every session for one person after a reduction in access.
+Session revocation leaves the reviewed subject and ticket history in place.
+
+## Direct OpenID Connect
+
+The following settings and account review process apply with `IAM_NATIVE=0`
+or when it is unset.
+
 In group modes each role has a group (`GROUP_REQUESTERS`, `GROUP_OPERATORS`, `GROUP_ADMINS`,
 `GROUP_SUPERADMINS`). Members of a group and of its subgroups get its role;
 a person in several groups gets the highest. Someone in none of the groups
 cannot sign in. Operators, admins and superadmins can be assigned to
 tickets; every one of them sees every ticket.
 
-## Sign-in
+### Sign-in
 
 Register a confidential OpenID Connect client with redirect URL
 `<APP_URL>/api/auth/callback/oidc`. Use HTTPS in production. Set
@@ -32,7 +133,7 @@ This also applies after upgrading. Include requesters and staff. Only
 the issuer and subject identify a person. Email remains a contact address
 and can never grant a role, create a link or change an existing account.
 
-## Review and assign accounts
+### Review and assign accounts
 
 1. Run `docker compose exec -T web cli staff status` in a private terminal.
    It shows app user IDs and contact addresses. Verify each person's
@@ -87,7 +188,7 @@ and can never grant a role, create a link or change an existing account.
    accounts receive roles after a successful sign-in or Keycloak sync.
    Existing ticket ownership and integration credentials stay in place.
 
-## Session limits and offboarding
+### Session limits and offboarding
 
 Set `maxAgeSeconds` from 60 to 3600. A session ends no later than that many
 seconds after the ID token was issued, or at token expiry if earlier.
@@ -98,7 +199,7 @@ validity. During an outage existing sessions last at most the configured
 interval. For immediate removal apply an updated mapping. The worker
 skips personal notifications when the recipient no longer has confirmed access.
 
-## Provider replacement and rollback
+### Provider replacement and rollback
 
 Keep the previous configuration and mapping. Before a first upgrade,
 back up the database. Prefer migrating existing accounts on the original
@@ -116,7 +217,7 @@ the former settings, restart both processes and run
 revisions return. If none remain or no previous reviewed mapping exists,
 review and apply a corrected mapping.
 
-## Local roles (`DIRECTORY=local`)
+### Local roles (`DIRECTORY=local`)
 
 For a provider without usable groups, select `"mode":"local"`, omit
 `source` and add a `role` to each assignment. Choose `requester`,
@@ -124,7 +225,7 @@ For a provider without usable groups, select `"mode":"local"`, omit
 setup. Only the server operator can assign roles. Local mode always
 requires OIDC. A failed group lookup never activates this mode.
 
-## Keycloak (`DIRECTORY=keycloak`)
+### Keycloak (`DIRECTORY=keycloak`)
 
 The app reads the role groups through the Keycloak Admin API: every
 `DIRECTORY_SYNC_MINUTES` (default 15) for everyone, and at each sign-in for
@@ -152,7 +253,7 @@ Superadmins can check the connection and start a sync on the **People**
 page. When upgrading Keycloak, check the service account scope in step 4.
 A failed API check refuses sign-in, even for an existing administrator.
 
-## Other providers (`DIRECTORY=oidc`)
+### Other providers (`DIRECTORY=oidc`)
 
 Choose exactly one source in the policy, `id_token` or `userinfo`.
 The app reads `OIDC_GROUPS_CLAIM` (default `groups`) only from that source.

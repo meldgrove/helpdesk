@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+import { submitLogout, verifyIdentity } from "@/lib/iam";
 import { useApplications } from "@/hooks/use-switcher";
 import { Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
@@ -74,10 +76,22 @@ export function AppLayout() {
     }));
   };
 
+  useEffect(() => {
+    const verify = () => {
+      toast.info(ts("freshLogin"), {
+        id: "helpdesk:verify",
+        duration: Infinity,
+        action: { label: ts("verify"), onClick: verifyIdentity },
+      });
+    };
+    window.addEventListener("helpdesk:verify", verify);
+    return () => window.removeEventListener("helpdesk:verify", verify);
+  }, [ts]);
   const signOut = async () => {
-    await authClient.signOut();
+    const result = await authClient.signOut({ disableRedirect: true });
     queryClient.clear();
-    window.location.assign("/sign-in");
+    if (result.data?.url) submitLogout(result.data.url);
+    else window.location.assign("/sign-in");
   };
 
   return (

@@ -1,0 +1,56 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { parse } from "./api";
+import { submitLogout, verifyIdentity } from "./iam";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function captureForm() {
+  const capture =
+    vi.fn<
+      (action: string, method: string, target: string, values: Record<string, FormDataEntryValue>) => void
+    >();
+  vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(function (this: HTMLFormElement) {
+    capture(this.action, this.method, this.target, Object.fromEntries(new FormData(this)));
+  });
+  return capture;
+}
+
+it("posts the hint with the registered return address and leaves no form behind", () => {
+  const capture = captureForm();
+  submitLogout(
+    "https://login.example.org/session/end?id_token_hint=example&post_logout_redirect_uri=https%3A%2F%2Fhelpdesk.example.org%2Fsign-in",
+  );
+  expect(capture).toHaveBeenCalledWith("https://login.example.org/session/end", "post", "", {
+    id_token_hint: "example",
+    post_logout_redirect_uri: "https://helpdesk.example.org/sign-in",
+  });
+  expect(document.querySelector("input[name=id_token_hint]")).toBeNull();
+});
+
+it("opens a new verification request without carrying the rejected write", () => {
+  const capture = captureForm();
+  verifyIdentity();
+  expect(capture).toHaveBeenCalledWith(
+    window.location.origin + "/api/auth/sign-in/social",
+    "post",
+    "_blank",
+    { provider: "oidc", fresh: "1" },
+  );
+});
+
+it("prompts only for a verification response and leaves ordinary denials alone", async () => {
+  const listener = vi.fn();
+  window.addEventListener("helpdesk:verify", listener);
+  try {
+    const deny = (code: string) =>
+      parse(Response.json({ error: { code, message: "Denied" } }, { status: 403 }));
+    await expect(deny("forbidden")).rejects.toMatchObject({ code: "forbidden" });
+    expect(listener).not.toHaveBeenCalled();
+    await expect(deny("reauth_required")).rejects.toMatchObject({ code: "reauth_required" });
+    expect(listener).toHaveBeenCalledTimes(1);
+  } finally {
+    window.removeEventListener("helpdesk:verify", listener);
+  }
+});

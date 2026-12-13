@@ -1,7 +1,7 @@
 # Configuration
 
 Every environment variable. Blank values count as unset. Email, Slack,
-Meldgrove IAM, the form and the categories are set up in the app, not here
+the IAM connection for ticket requests, the form and the categories are set up in the app, not here
 ([Admin guide](admin-guide.md)); email, Slack and IAM also with
 `cli settings` on the server
 ([Deployment](deployment.md#settings-from-the-command-line)).
@@ -20,10 +20,16 @@ Meldgrove IAM, the form and the categories are set up in the app, not here
 
 ## Sign-in and roles
 
-See [Identity and access](identity-and-access.md).
+Select one sign-in mode for web and worker. Existing installations use direct
+OpenID Connect. On a fresh installation, [IAM passkeys](identity-and-access.md#iam-passkeys)
+use a dedicated IAM login origin and the fixed scopes `openid profile email groups`.
+In this mode set `DIRECTORY=oidc`, keep the `groups` claim, leave both
+`KEYCLOAK_*` values unset and use exact group names for requesters and
+operators. IAM mode ignores both administrative groups and `OIDC_SCOPES`.
 
 | Variable                 | Default                 | Description                                                                                                         |
 | ------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `IAM_NATIVE`             | `0`                     | `1` selects IAM passkeys. `0` keeps direct OpenID Connect.                                                          |
 | `DIRECTORY`              | `oidc`                  | Where roles come from: `keycloak` (Admin API), `oidc` (one verified group claim) or `local` (reviewed assignments). |
 | `GROUP_REQUESTERS`       | `/helpdesk/employees`   | Members (and members of subgroups) may send requests. `-` turns the role off.                                       |
 | `GROUP_OPERATORS`        | `/helpdesk/operators`   | Operators work on tickets.                                                                                          |

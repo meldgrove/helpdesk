@@ -6,7 +6,7 @@ Meldgrove IAM, people and updates. Roles come from provider groups or local assi
 
 ## First steps
 
-1. Sign in as the [assigned superadmin](identity-and-access.md#review-and-assign-accounts).
+1. Sign in as the [assigned superadmin](identity-and-access.md).
 2. **Integrations** (superadmins): set up email, so requesters hear about
    their requests, and Slack, if you want new tickets in a channel. Whoever
    runs the server can set email, Slack and IAM with `cli settings` instead
@@ -136,8 +136,11 @@ key goes only to the address it was entered for.
 
 The **People** page lists everyone the app knows, with their role and where
 it came from (directory sync, sign-in or local assignment). Change roles
-in the provider or through the server operator in local mode. With Keycloak, superadmins can check the
-connection and sync now.
+in the provider or through the server operator in local mode. With Keycloak,
+superadmins can check the connection and sync now. With [IAM passkeys](identity-and-access.md#iam-passkeys),
+the server operator reviews admin and superadmin assignments. IAM groups
+can grant requester and operator access. When prompted to verify an action,
+open the verification tab, use a passkey, return to Helpdesk and retry.
 
 ## Updates (superadmins)
 

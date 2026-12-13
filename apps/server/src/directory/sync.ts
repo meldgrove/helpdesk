@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { highestRole, type Role } from "@helpdesk/shared/roles";
 import type { DirectoryStatus } from "@helpdesk/shared/api/integrations";
+import { config } from "../config";
 import { currentPolicy } from "../auth/policy";
 import { getDb, type DbOrTx } from "../db/client";
 import { settings, users, staffRevisions } from "../db/schema";
@@ -29,6 +30,7 @@ export async function directoryStatus(
     mode === "local" ? { requester: null, operator: null, admin: null, superadmin: null } : roleGroups();
   return {
     mode,
+    ...(config().IAM_NATIVE ? { native: true as const } : {}),
     groups: {
       requester: groups.requester,
       operator: groups.operator,

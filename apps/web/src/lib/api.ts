@@ -13,6 +13,7 @@ export class ApiError extends Error {
   ) {
     super(message);
     this.name = "ApiError";
+    if (code === "reauth_required") window.dispatchEvent(new Event("helpdesk:verify"));
   }
 }
 

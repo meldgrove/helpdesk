@@ -1,3 +1,4 @@
+import { nativeAccess } from "../auth/native";
 import { and, asc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { isStaff, roleSchema } from "@helpdesk/shared/roles";
 import { currentPolicy } from "../auth/policy";
@@ -89,9 +90,11 @@ async function send(row: Row, transports: Transports): Promise<Outcome> {
       (staffOnly && !isStaff(role)) ||
       person.email !== row.recipient ||
       !active.links.some((link) => link.userId === person.id && link.subject === person.directoryId) ||
-      (active.policy.mode !== "local" &&
-        (!person.roleCheckedAt ||
-          person.roleCheckedAt.getTime() <= Date.now() - active.policy.maxAgeSeconds * 1000))
+      (active.policy.native
+        ? !(await nativeAccess(db, person, active))
+        : active.policy.mode !== "local" &&
+          (!person.roleCheckedAt ||
+            person.roleCheckedAt.getTime() <= Date.now() - active.policy.maxAgeSeconds * 1000))
     ) {
       return { status: "skipped", note: "The recipient no longer has confirmed access" };
     }

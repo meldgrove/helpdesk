@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { switchAccess, switchIdentity } from "../switch-access";
+import { createApp } from "../http/app";
 import { runCli } from "../cli/main";
 import { resetConfigForTests } from "../config";
 import { getDb } from "../db/client";
@@ -18,6 +19,8 @@ let nonce: string;
 let overrides: Record<string, unknown>;
 let profile: Record<string, unknown> | null;
 let badSignature: boolean;
+let statusOverride: Record<string, unknown> | null;
+let checkedSid: string | undefined;
 const email = "admin@example.org";
 const subject = "mapped";
 const groups = ["/helpdesk/superadmins"];
@@ -33,12 +36,37 @@ const server = createServer((req, res) => {
       token_endpoint: issuer + "/token",
       userinfo_endpoint: issuer + "/userinfo",
       jwks_uri: issuer + "/keys",
+      end_session_endpoint: issuer + "/logout",
       id_token_signing_alg_values_supported: ["RS256"],
     });
   else if (req.url === "/keys")
     reply({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "fixture", alg: "RS256" }] });
   else if (req.url === "/userinfo" && profile) reply(profile);
-  else if (req.url === "/token") {
+  else if (req.url === "/native/status") {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      const input = JSON.parse(body);
+      checkedSid = input.sid;
+      if (
+        statusOverride === null ||
+        input.client_id !== "helpdesk" ||
+        !input.client_secret ||
+        req.method !== "POST"
+      ) {
+        res.statusCode = 503;
+        return reply({});
+      }
+      reply({
+        active: true,
+        protected: true,
+        sub: input.sub,
+        groups: overrides.groups ?? groups,
+        revision: overrides.mg_rev,
+        ...statusOverride,
+      });
+    });
+  } else if (req.url === "/token") {
     const now = Math.floor(Date.now() / 1000);
     const payload = {
       iss: issuer,
@@ -337,5 +365,290 @@ describe("staff sign-in and provider migration", () => {
     await staff(["plan"], first, 1);
     configure(legacyIssuer);
     await staff(["plan"], { ...plan, policy: { ...plan.policy, issuer: legacyIssuer } }, 1);
+  });
+  describe("native IAM", () => {
+    const initialNative = () => ({
+      policy: { ...groupPolicy(), native: true },
+      assignments: [{ email, name: "Admin", subject, role: "superadmin" }],
+    });
+    beforeEach(async () => {
+      vi.stubEnv("IAM_NATIVE", "1");
+      vi.stubEnv("GROUP_OPERATORS", "helpdesk-operators");
+      vi.stubEnv("GROUP_REQUESTERS", "helpdesk-requesters");
+      configure(issuer);
+      statusOverride = {};
+      checkedSid = undefined;
+      overrides = {
+        sid: "browser-1",
+        mg_rev: "v1",
+        auth_time: Math.floor(Date.now() / 1000),
+        mg_protected: true,
+        name: "Staff",
+      };
+      await apply(initialNative());
+    });
+    it("pins the reviewed mode and ordinary group rules and requires a separate admin mapping", async () => {
+      const [person] = await getDb().select().from(users);
+      const admin = { userId: person!.id, subject, role: "superadmin" };
+      const input = { policy: initialNative().policy, assignments: [admin] };
+      expect(await staff(["status"])).toMatchObject({
+        people: [{ subject, assignedRole: "superadmin", role: null }],
+      });
+      for (const invalid of [
+        { ...input.policy, maxAgeSeconds: 601 },
+        { ...input.policy, source: "userinfo" },
+        groupPolicy(),
+      ]) {
+        await staff(["plan"], { ...input, policy: invalid }, 1);
+      }
+      await staff(["plan"], { ...input, assignments: [{ userId: person!.id, subject }] }, 1);
+      await staff(
+        ["plan"],
+        {
+          ...input,
+          assignments: [admin, { email: "staff@example.org", subject: "staff", role: "operator" }],
+        },
+        1,
+      );
+      vi.stubEnv("GROUP_OPERATORS", "another");
+      configure(issuer);
+      expect((await start()).status).toBe(403);
+      vi.stubEnv("IAM_NATIVE", "0");
+      configure(issuer);
+      expect((await start()).status).toBe(403);
+      await staff(["plan"], { policy: groupPolicy(), assignments: [{ userId: person!.id, subject }] }, 1);
+    });
+    it("binds protected administrators to reviewed subjects, keeps provider tokens private and signs out through IAM", async () => {
+      const cookie = await (await pending())();
+      const user = await me(cookie);
+      expect(user.body).toMatchObject({ role: "superadmin", email });
+      expect(checkedSid).toBe("browser-1");
+      const [session] = await getDb().select().from(sessions);
+      expect(session?.expiresAt.getTime()).toBe((Number(overrides.auth_time) + 43200) * 1000);
+      expect(session?.nativeLogoutUrl).not.toContain("id_token_hint");
+      expect(session?.nativeLogoutUrl).not.toContain(issuer);
+      const [account] = await getDb().select().from(accounts);
+      expect(account).toMatchObject({ idToken: null, refreshToken: null, accessToken: null });
+      const result = await request("POST", "/api/auth/sign-out", { headers: { cookie }, body: {} });
+      expect(result.status).toBe(200);
+      const url = new URL(result.body.url);
+      expect(url.origin + url.pathname).toBe(issuer + "/logout");
+      expect(url.searchParams.get("id_token_hint")).toBeTruthy();
+      expect(url.searchParams.get("post_logout_redirect_uri")).toBe("http://localhost:3000/sign-in");
+      expect((await me(cookie)).status).toBe(401);
+    });
+    it("rejects foreign redirects, invalid signatures and a second use of the callback", async () => {
+      const redirected = await request("POST", "/api/auth/sign-in/social", {
+        body: { provider: "oidc", callbackURL: "https://other.example.org" },
+      });
+      expect(redirected.status).toBe(403);
+      badSignature = true;
+      expect((await login()).status).toBe(401);
+      badSignature = false;
+      const callback = await pending();
+      const cookie = await callback();
+      expect((await me(cookie)).status).toBe(200);
+      expect((await me(await callback())).status).toBe(401);
+      expect((await request("GET", "/api/v1/directory", { headers: { cookie } })).body).toMatchObject({
+        native: true,
+        groups: { operator: "helpdesk-operators", admin: null, superadmin: null },
+      });
+    });
+    it("requires a protected subject, fresh session ID and current grant revision", async () => {
+      const initialClaims = overrides;
+      for (const changes of [
+        { mg_protected: false },
+        { mg_protected: undefined },
+        { mg_rev: "" },
+        { sid: undefined },
+        { auth_time: undefined },
+        { auth_time: Math.floor(Date.now() / 1000) - 43200 },
+        { nonce: "wrong" },
+      ]) {
+        overrides = { ...initialClaims, ...changes };
+        expect((await login()).status).toBe(401);
+      }
+      overrides = initialClaims;
+      for (const invalid of [
+        { protected: false },
+        { protected: undefined },
+        { active: false },
+        { sub: "unrelated" },
+        { revision: "v2" },
+        { groups: [] },
+        null,
+      ]) {
+        statusOverride = invalid;
+        expect((await login()).status).toBe(401);
+      }
+      expect(await getDb().$count(sessions)).toBe(0);
+    });
+
+    it("limits just-in-time creation to ordinary exact group matches and isolates requests", async () => {
+      const admin = (await login()).body;
+      overrides = { ...overrides, sub: "new-person", groups: ["helpdesk-operators"] };
+      expect((await login()).status).toBe(401); // existing email
+      overrides = {
+        ...overrides,
+        email: "new@example.org",
+        groups: [...groups, "helpdesk-operators/subgroup"],
+      };
+      expect((await login()).status).toBe(401);
+      expect(await getDb().$count(users)).toBe(1);
+      overrides.groups = [...groups, "helpdesk-requesters"];
+      const cookie = await (await pending())();
+      const person = (await me(cookie)).body;
+      expect(person).toMatchObject({ email: overrides.email, role: "requester" });
+      const get = (path: string) => request("GET", "/api/v1/" + path, { headers: { cookie } });
+      expect((await get("tickets")).status).toBe(403);
+      const [own, other] = await getDb()
+        .insert(tickets)
+        .values(
+          [person.id, admin.id].map((requesterId) => ({
+            title: "Private",
+            source: "staff",
+            requesterId,
+            createdById: admin.id,
+          })),
+        )
+        .returning();
+      expect((await get("requests/" + own!.number)).status).toBe(200);
+      expect((await get("requests/" + other!.number)).status).toBe(404);
+
+      overrides.groups = ["helpdesk-operators", ...groups];
+      overrides.mg_rev = "v2";
+      expect((await login()).body).toMatchObject({ id: person.id, role: "operator" });
+      expect((await me(cookie)).status).toBe(401);
+      expect(await getDb().$count(users)).toBe(2);
+
+      // A removed subject is reserved even when it comes back with a new email.
+      await apply({
+        ...initialNative(),
+        assignments: [{ subject, userId: admin.id, role: "superadmin" }],
+        unassigned: [person.id],
+      });
+      overrides.email = "changed@example.org";
+      expect((await login()).status).toBe(401);
+      expect(await getDb().$count(users)).toBe(2);
+      expect(await getDb().$count(tickets)).toBe(2);
+    });
+
+    it("rechecks the session and switcher independently, and never extends a failed check", async () => {
+      const cookie = await (await pending())();
+      const identity = { issuer, subject };
+      const db = getDb();
+      const stale = new Date(0);
+      await db.update(sessions).set({ nativeValidUntil: stale, createdAt: stale });
+      await db.update(users).set({ roleCheckedAt: stale });
+      statusOverride = null;
+      expect((await me(cookie)).status).toBe(401);
+      expect(await switchAccess(identity)).toBeNull();
+      const [session] = await db.select().from(sessions);
+      expect(session?.nativeValidUntil).toEqual(stale);
+      statusOverride = {};
+      expect(await switchAccess(identity)).toBe("superadmin");
+      expect(checkedSid).toBeUndefined();
+      statusOverride = { active: false };
+      expect((await me(cookie)).status).toBe(401);
+      expect(checkedSid).toBe("browser-1");
+      statusOverride = {};
+      expect((await me(cookie)).status).toBe(200);
+      const [refreshed] = await db.select().from(sessions);
+      expect(refreshed?.expiresAt).toEqual(session?.expiresAt);
+      expect(refreshed?.nativeValidUntil?.getTime()).toBeLessThanOrEqual(Date.now() + 120000);
+      await db.update(sessions).set({ nativeValidUntil: stale });
+      for (const changed of [{ groups: [] }, { protected: false }, { revision: "v2" }]) {
+        statusOverride = changed;
+        expect((await me(cookie)).status).toBe(401);
+      }
+    });
+
+    it("requires a same-person verification within five minutes for sensitive changes", async () => {
+      overrides.auth_time = Math.floor(Date.now() / 1000) - 301;
+      const cookie = await (await pending())();
+      const change = (cookie: string) =>
+        request("POST", "/api/v1/updates/channel", { headers: { cookie }, body: {} });
+      expect((await change(cookie)).body.error.code).toBe("reauth_required");
+      expect(
+        (await request("POST", "/api/v1/tickets/1/identity-requests", { headers: { cookie }, body: {} })).body
+          .error.code,
+      ).toBe("reauth_required");
+      const verify = async () => {
+        const result = await createApp().request("/api/auth/sign-in/social", {
+          method: "POST",
+          headers: { origin: "http://localhost:3000", cookie },
+          body: new URLSearchParams({ provider: "oidc", fresh: "1" }),
+        });
+        expect(result.status).toBe(302);
+        const params = new URL(result.headers.get("location")!).searchParams;
+        expect(params.get("prompt")).toBe("login");
+        expect(params.get("max_age")).toBe("0");
+        nonce = params.get("nonce")!;
+        const path =
+          "/api/auth/callback/oidc?" + new URLSearchParams({ state: params.get("state")!, code: "fixture" });
+        return cookies(
+          (await request("GET", path, { headers: { cookie: cookies(result.headers) } })).headers,
+        );
+      };
+      expect((await me(await verify())).status).toBe(401);
+      overrides.auth_time = Math.floor(Date.now() / 1000);
+      const admin = overrides;
+      overrides = { ...admin, sub: "other", email: "other@example.org", groups: ["helpdesk-operators"] };
+      expect((await me(await verify())).status).toBe(401);
+      overrides = admin;
+      const fresh = await verify();
+      expect((await me(fresh)).status).toBe(200);
+      expect((await change(fresh)).status).not.toBe(403);
+    });
+
+    it("verifies signed logout, limits browser sign-out by sid and invalidates all access on sub-only events", async () => {
+      const app = createApp();
+      const logout = (fields: Record<string, unknown>, typ = "logout+jwt") => {
+        const iat = Math.floor(Date.now() / 1000);
+        const payload = {
+          iss: issuer,
+          aud: "helpdesk",
+          iat,
+          exp: iat + 120,
+          jti: "event-1",
+          sub: subject,
+          events: { "http://schemas.openid.net/event/backchannel-logout": {} },
+          ...fields,
+        };
+        const data = encode({ alg: "RS256", typ, kid: "fixture" }) + "." + encode(payload);
+        const signature = sign("RSA-SHA256", Buffer.from(data), privateKey);
+        const body = new URLSearchParams({ logout_token: data + "." + signature.toString("base64url") });
+        return app.request("/api/auth/backchannel-logout", { method: "POST", body });
+      };
+      const a = await (await pending())();
+      overrides.sid = "browser-2";
+      const b = await (await pending())();
+      for (const invalid of [
+        { nonce: "no" },
+        { iss: "other" },
+        { aud: "other" },
+        { events: {} },
+        { exp: 1 },
+        { exp: undefined },
+        { iat: undefined },
+        { jti: undefined },
+        { sub: undefined },
+        { sid: "" },
+      ])
+        expect((await logout(invalid)).status).toBe(400);
+      expect((await logout({}, "JWT")).status).toBe(400);
+      expect((await me(a)).status).toBe(200);
+      expect((await logout({ sid: "browser-1" })).status).toBe(200);
+      expect((await me(a)).status).toBe(401);
+      expect((await me(b)).status).toBe(200);
+      expect((await logout({})).status).toBe(200); // same jti, no duplicate effect
+      expect((await me(b)).status).toBe(200);
+      const identity = { issuer, subject };
+      expect(await switchAccess(identity)).toBe("superadmin");
+      expect((await logout({ jti: "event-2" })).status).toBe(200);
+      expect((await me(b)).status).toBe(401);
+      expect(await switchAccess(identity)).toBeNull();
+      expect(await getDb().$count(auditLog, eq(auditLog.action, "staff.iam_revoked"))).toBe(1);
+    });
   });
 });

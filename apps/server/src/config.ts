@@ -75,6 +75,7 @@ const schema = z
     /** Where uploaded files are stored. Keep it on a volume and in backups. */
     ATTACHMENTS_DIR: withDefault(z.string(), ".data/attachments"),
     /** Sign-in with an OpenID Connect provider (Keycloak, Microsoft Entra ID, Authentik, …). */
+    IAM_NATIVE: withDefault(z.enum(["0", "1"]), "0").transform((value) => value === "1"),
     OIDC_ISSUER: z.url(),
     OIDC_CLIENT_ID: z.string().min(1),
     OIDC_CLIENT_SECRET: z.string().min(1),
@@ -136,6 +137,32 @@ const schema = z
     if (key.length !== 32) {
       ctx.addIssue({ code: "custom", path: ["ENCRYPTION_KEY"], message: "Must be 32 bytes, base64-encoded" });
     }
+    if (value.IAM_NATIVE) {
+      for (const field of ["APP_URL", "OIDC_ISSUER"] as const) {
+        const url = URL.parse(value[field]);
+        const local =
+          url?.protocol === "http:" &&
+          value.NODE_ENV !== "production" &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+        if (!url || url.origin !== value[field] || (!local && url.protocol !== "https:"))
+          ctx.addIssue({
+            code: "custom",
+            path: [field],
+            message: "Native IAM requires an exact HTTPS origin without a trailing slash",
+          });
+      }
+      if (
+        value.DIRECTORY !== "oidc" ||
+        value.OIDC_GROUPS_CLAIM !== "groups" ||
+        value.KEYCLOAK_CLIENT_ID ||
+        value.KEYCLOAK_CLIENT_SECRET
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["DIRECTORY"],
+          message: "Native IAM requires DIRECTORY=oidc, the groups claim and no Keycloak credentials",
+        });
+    }
     if (value.DIRECTORY === "keycloak" && !/\/realms\/[^/]+\/?$/.test(value.OIDC_ISSUER)) {
       ctx.addIssue({
         code: "custom",
@@ -147,6 +174,7 @@ const schema = z
       value.DIRECTORY !== "local" &&
       !value.GROUP_REQUESTERS &&
       !value.GROUP_OPERATORS &&
+      !value.IAM_NATIVE &&
       !value.GROUP_ADMINS &&
       !value.GROUP_SUPERADMINS
     ) {
@@ -175,6 +203,9 @@ export function config(): Config {
   const value = parsed.data;
   cached = {
     ...value,
+    GROUP_ADMINS: value.IAM_NATIVE ? null : value.GROUP_ADMINS,
+    GROUP_SUPERADMINS: value.IAM_NATIVE ? null : value.GROUP_SUPERADMINS,
+    OIDC_SCOPES: value.IAM_NATIVE ? "openid profile email groups" : value.OIDC_SCOPES,
     APP_URL: value.APP_URL.replace(/\/+$/, ""),
   };
   return cached;

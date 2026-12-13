@@ -3,10 +3,11 @@ import { defineMessages } from "@/i18n";
 export const messages = defineMessages({
   en: {
     title: "My settings",
+    freshLogin: "Verify your identity in a new tab, then return here and retry.",
+    verify: "Verify identity",
     description: "Your account and how the helpdesk reaches you.",
     account: "Account",
-    accountHint:
-      "Your name, email and role come from your organization's sign-in. Your role follows your groups there; ask your IT team to change it.",
+    accountHint: "Ask your IT team to change your account details or Helpdesk role.",
     name: "Name",
     email: "Email",
     role: "Role",

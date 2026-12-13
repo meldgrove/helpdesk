@@ -9,9 +9,11 @@ import { accounts, authRateLimits, sessions, users, verifications } from "../db/
 import { CLIENT_IP_HEADER } from "../http/client-ip";
 import { logger } from "../logger";
 import { sessionProof, staffProfile } from "./sign-in";
+import { staffOIDC } from "./oidc";
+import { nativeSessionSeconds } from "./native";
 import { currentPolicy } from "./policy";
 
-/** External OIDC only. A reviewed staff mapping is required. */
+/** One OIDC provider per installation. A reviewed staff mapping is required. */
 function createAuth() {
   const settings = config();
   const appUrl = new URL(settings.APP_URL);
@@ -48,7 +50,7 @@ function createAuth() {
     },
     emailAndPassword: { enabled: false },
     session: {
-      expiresIn: 3600,
+      expiresIn: settings.IAM_NATIVE ? nativeSessionSeconds : 3600,
       disableSessionRefresh: true,
       cookieCache: { enabled: false },
       additionalFields: { staffRevision: { type: "string", required: false, input: false } },
@@ -86,24 +88,26 @@ function createAuth() {
       }),
     },
     plugins: [
-      genericOAuth({
-        config: [
-          {
-            providerId: "oidc",
-            discoveryUrl: `${settings.OIDC_ISSUER.replace(/\/+$/, "")}/.well-known/openid-configuration`,
-            clientId: settings.OIDC_CLIENT_ID,
-            clientSecret: settings.OIDC_CLIENT_SECRET,
-            scopes: settings.OIDC_SCOPES.split(/\s+/).filter(Boolean),
-            pkce: true,
-            requireIdTokenVerification: true,
-            disableSignUp: true,
-            disableImplicitSignUp: true,
-            overrideUserInfo: false,
-            getUserInfo: staffProfile,
-            accountSubject: ({ profile }) => profile.sub ?? "",
-          },
-        ],
-      }),
+      settings.IAM_NATIVE
+        ? staffOIDC
+        : genericOAuth({
+            config: [
+              {
+                providerId: "oidc",
+                discoveryUrl: `${settings.OIDC_ISSUER.replace(/\/+$/, "")}/.well-known/openid-configuration`,
+                clientId: settings.OIDC_CLIENT_ID,
+                clientSecret: settings.OIDC_CLIENT_SECRET,
+                scopes: settings.OIDC_SCOPES.split(/\s+/).filter(Boolean),
+                pkce: true,
+                requireIdTokenVerification: true,
+                disableSignUp: true,
+                disableImplicitSignUp: true,
+                overrideUserInfo: false,
+                getUserInfo: staffProfile,
+                accountSubject: ({ profile }) => profile.sub ?? "",
+              },
+            ],
+          }),
     ],
     databaseHooks: {
       session: {

@@ -21,6 +21,9 @@ export function configured(policy: StaffPolicy) {
   )
     return false;
   return (
+    Boolean(policy.native) === settings.IAM_NATIVE &&
+    (!policy.native ||
+      (policy.mode === "oidc" && policy.source === "id_token" && policy.maxAgeSeconds <= 600)) &&
     settings.OIDC_ISSUER === policy.issuer &&
     settings.OIDC_CLIENT_ID === policy.clientId &&
     settings.DIRECTORY === policy.mode &&

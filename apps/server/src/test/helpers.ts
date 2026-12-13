@@ -11,7 +11,7 @@ import { TEST_DATABASE_URL } from "./env";
 export async function resetDatabase() {
   await getDb().execute(sql`
     truncate table identity_requests, notifications, attachments, ticket_events, ticket_messages, tickets, categories, form_versions,
-      audit_log, settings, staff_revisions, sessions, accounts, verifications, auth_rate_limits, users
+      audit_log, settings, iam_logout_receipts, staff_revisions, sessions, accounts, verifications, auth_rate_limits, users
       restart identity cascade
   `);
   await ensureDefaults(getDb());
