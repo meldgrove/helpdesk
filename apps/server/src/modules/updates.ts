@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
-import { createUpdatesHandler } from "@meldgrove/ui/updates/server";
-import type { UpdateChannel, UpdatesResponse } from "@meldgrove/ui/updates/core";
+import { messages as updateMessages } from "@meldgrove/ui/updates/core";
+import { confirmedUpdateChannel, createUpdatesHandler } from "@meldgrove/ui/updates/server";
 import { config } from "../config";
 import { getDb } from "../db/client";
 import { audit } from "../core/audit";
@@ -34,19 +34,6 @@ const updates = createUpdatesHandler(() => ({
   logger,
 }));
 
-/**
- * The value the updater took: the request's `version` or `channel`, when
- * the answer is a success with the updater's status and no error. The
- * handler accepted it, so it matches the contract's pattern.
- */
-async function accepted(request: Request, response: Response, field: "version" | "channel") {
-  if (!response.ok) return null;
-  const answer = (await response.clone().json()) as UpdatesResponse;
-  if (!answer.reachable || answer.error !== null) return null;
-  const value = ((await request.json()) as Record<string, unknown>)[field];
-  return typeof value === "string" ? value : null;
-}
-
 router.get("/updates", (c) => {
   requireSuperadmin(c);
   return answer(c, updates.respond("status"));
@@ -61,8 +48,8 @@ router.post("/updates/install", async (c) => {
   const actor = requireSuperadmin(c);
   const request = c.req.raw.clone();
   const response = await updates.respond("install", c.req.raw);
-  const version = await accepted(request, response, "version");
-  if (version) {
+  if (response.status === 202) {
+    const { version } = (await request.json()) as { version: string };
     await audit(getDb(), actor, {
       action: "update.install",
       entityType: "update",
@@ -75,15 +62,14 @@ router.post("/updates/install", async (c) => {
 
 router.post("/updates/channel", async (c) => {
   const actor = requireSuperadmin(c);
-  const request = c.req.raw.clone();
   const response = await updates.respond("channel", c.req.raw);
-  const channel = (await accepted(request, response, "channel")) as UpdateChannel | null;
+  const channel = await confirmedUpdateChannel(response);
   if (channel) {
     await audit(getDb(), actor, {
       action: "update.channel",
       entityType: "update",
       entityId: channel,
-      summary: "Switched updates to Stable",
+      summary: `Switched updates to ${updateMessages.en[channel]}`,
     });
   }
   return answer(c, response);

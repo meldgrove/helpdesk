@@ -67,6 +67,12 @@ image.
 
 ## Automatic updates
 
+With a deploy hook, superadmins can choose **Stable** or **Manual only**
+in **Updates**. The hook redeploys the configured tag. It cannot pin a
+specific Unstable or main image. Manual only stops automatic calls to the
+hook and keeps the in-app install button available. Disable other automatic
+redeployments. A separate deployment can still pull a newer image.
+
 Set `HELPDESK_VERSION` to a release series such as `0.1` for automatic
 updates within that series. The old `preview` tag stays frozen. Check
 upgrade steps and database compatibility before changing the tag.

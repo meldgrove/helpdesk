@@ -252,30 +252,29 @@ checks for new versions every hour, installs them once the
 Set up [backups](#backups) first: migrations run without anyone
 watching.
 
-Only **Stable** supports automatic installation. With a compatible updater
-and a refreshed host setup, superadmins can confirm a single **Unstable**
-release candidate or the checked build of the current **main** commit.
-Both may contain untested features. The confirmation pins the version
-and image digest. Neither changes automatic updates. An unavailable build
-or unsupported host cannot be selected. Keep automation off if required.
-Never downgrade a migrated database.
+A superadmin selects one mode for the installation in **Updates**.
 
-Set `UPDATER_VERSION` in the Compose environment to select the updater
-image tag. Both Compose files keep the previous default (`0.2`) when
-unset. That default alone does not guarantee support for one-time builds.
-Keep installs off until the updater and the Linux host setup both verify
-the selected digest. Run the host setup again from the selected updater
-image. A platform hook that follows a tag cannot install one-time builds.
+- **Stable** (default) installs final releases in the current series
+  after the configured delay (`UPDATE_COOLDOWN`, normally three days).
+- **Unstable** installs the newest eligible release candidate or final
+  release. Candidates may include experimental features.
+- **main** follows the latest verified build of the current main commit
+  for development. It may contain untested changes.
+- **Manual only** keeps checking. Each installation needs a click in the app.
 
-On older installations, switch
-Preview to Stable and disable external hooks that follow development
-images. The old `preview` tag stays frozen. Before changing versions,
-check the upgrade steps and database compatibility. Do not downgrade
-a migrated database.
+Unstable and main skip the delay and install at the next successful check,
+normally within an hour. All automatic modes respect `UPDATE_WINDOW` and
+`TZ`. Updates that need operator action wait for review. A one-time install
+does not change the mode. Changing modes never installs an older version.
 
-A Stable release in the installed series installs after three days by
-default (`UPDATE_COOLDOWN`). Releases that need upgrade steps start a
-new series and wait for an operator.
+Compose defaults to [Meldgrove Updater 0.3.1](https://github.com/meldgrove/updater/releases/tag/v0.3.1).
+On an existing Linux installation, check the backup and pin the running
+image before leaving a moving tag. Update the Compose files and any
+`UPDATER_VERSION` override. Unstable and main require a host that pins
+the verified image digest. If the host lacks that support, refresh the
+[host setup](https://github.com/meldgrove/updater#debian-and-similar-systems)
+on active installations. A saved Preview setting becomes Stable. Disable
+external hooks that track development tags.
 
 With `UPDATE_WINDOW` (such as `02:00-05:00`, in the time zone `TZ`), updates
 install automatically only then.
@@ -286,10 +285,10 @@ Superadmins see an update icon in the header: a click checks for updates; a
 dot means an update is available, with its changes, its release notes, when
 it installs, and **Install now**. While it installs, the icon shows the
 progress, and the page reloads when the helpdesk is back; when an update
-fails, it shows why. With automatic updates off on the server, the icon
+fails, it shows why. Without a host setup or deploy hook, the icon
 still shows new releases, but nothing installs from the app.
 **Administration → Updates** shows the installed version and sets the
-channel. The app reaches the updater at `UPDATER_URL`
+update mode. The app reaches the updater at `UPDATER_URL`
 (default `http://updater:8080`); without it, the icon says "No update
 service". With `UPDATER_TOKEN` set, the app sends it with each request, and
 the updater's API takes only requests that carry it (`compose.yaml` passes
