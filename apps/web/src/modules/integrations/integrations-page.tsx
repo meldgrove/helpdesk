@@ -1,3 +1,4 @@
+import { SwitcherSettings } from "@/components/switching";
 import { Page, PageHeader } from "@meldgrove/ui/page";
 import { useT } from "@/i18n";
 import { DeliveriesCard } from "./deliveries-card";
@@ -14,6 +15,7 @@ export function IntegrationsPage() {
       <EmailCard />
       <SlackCard />
       <IamCard />
+      <SwitcherSettings />
       <DeliveriesCard />
     </Page>
   );

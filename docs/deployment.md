@@ -253,7 +253,7 @@ Set up [backups](#backups) first: migrations run without anyone
 watching.
 
 Only **Stable** supports automatic installation. With a compatible updater
-and a refreshed host setup, administrators can confirm a single **Unstable**
+and a refreshed host setup, superadmins can confirm a single **Unstable**
 release candidate or the checked build of the current **main** commit.
 Both may contain untested features. The confirmation pins the version
 and image digest. Neither changes automatic updates. An unavailable build

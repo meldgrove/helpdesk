@@ -6,12 +6,12 @@ assignments.
 
 ## Roles
 
-| Role       | May                                                                                        |
-| ---------- | ------------------------------------------------------------------------------------------ |
-| Requester  | Send requests, see their own requests (not internal notes), reply.                         |
-| Operator   | Also: the board and every ticket, assignment, replies and internal notes, record requests. |
-| Admin      | Also: edit the form and the categories, see people and the directory status.               |
-| Superadmin | Also: set up email and Slack, sync the directory, read the audit log.                      |
+| Role       | May                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------- |
+| Requester  | Send requests, see their own requests (not internal notes), reply.                                |
+| Operator   | Also: the board and every ticket, assignment, replies and internal notes, record requests.        |
+| Admin      | Also: edit the form and the categories, see people and the directory status.                      |
+| Superadmin | Also manage integrations, Hub connections and updates, sync the directory and read the audit log. |
 
 In group modes each role has a group (`GROUP_REQUESTERS`, `GROUP_OPERATORS`, `GROUP_ADMINS`,
 `GROUP_SUPERADMINS`). Members of a group and of its subgroups get its role;
