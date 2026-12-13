@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { roleSchema } from "@helpdesk/shared/roles";
 import { configured, directoryFingerprint } from "../auth/policy";
+import { config } from "../config";
 import { operator } from "../auth/principal";
 import { audit } from "../core/audit";
 import { getDb, type Tx } from "../db/client";
@@ -35,7 +36,12 @@ const subject = z.string().regex(/^[\x21-\x7e]{1,255}$/);
 const base = { issuer, clientId: z.string().min(1), maxAgeSeconds: z.int().min(60).max(3600) };
 const mapping = z.strictObject({
   policy: z.discriminatedUnion("mode", [
-    z.strictObject({ ...base, mode: z.literal("oidc"), source: z.enum(["id_token", "userinfo"]) }),
+    z.strictObject({
+      ...base,
+      mode: z.literal("oidc"),
+      native: z.literal(true).optional(),
+      source: z.enum(["id_token", "userinfo"]),
+    }),
     z.strictObject({ ...base, mode: z.literal("keycloak") }),
     z.strictObject({ ...base, mode: z.literal("local") }),
   ]),
@@ -80,7 +86,14 @@ async function review(
   };
   if (!configured(policy)) throw refused("Check the configured provider, client and group rules.");
   if (!current && !input.assignments.length) throw refused("Review at least one initial assignment.");
-  if (!current && policy.mode === "local" && !input.assignments.some((entry) => entry.role === "superadmin"))
+  if (current && Boolean(current.policy.native) !== config().IAM_NATIVE)
+    throw refused("Changing between direct sign-in and native IAM requires a fresh installation.");
+  if (config().IAM_NATIVE && (input.legacyIssuer || (people.length && !current)))
+    throw refused("Native IAM requires a fresh installation.");
+  if (
+    ((!current && policy.mode === "local") || config().IAM_NATIVE) &&
+    !input.assignments.some((entry) => entry.role === "superadmin")
+  )
     throw refused("Assign an initial superadmin.");
   const byId = new Map(people.map((person) => [person.id, person]));
   const knownEmails = new Set(people.map((person) => person.email.toLowerCase()));
@@ -90,7 +103,9 @@ async function review(
     throw refused("Unknown or duplicate unassigned user.");
   const subjects = new Map<string, string | null>();
   for (const entry of input.assignments) {
-    if ((policy.mode === "local") !== (entry.role !== undefined))
+    if (config().IAM_NATIVE && entry.role && entry.role !== "admin" && entry.role !== "superadmin")
+      throw refused("Assign ordinary roles through the approved IAM groups.");
+    if (!config().IAM_NATIVE && (policy.mode === "local") !== (entry.role !== undefined))
       throw refused("Assign a role for every local entry and only in local mode.");
     if (subjects.has(entry.subject)) throw refused("Duplicate subject.");
     if ("email" in entry) {
@@ -150,7 +165,14 @@ async function activate(tx: Tx, policy: StaffPolicy, links: StaffBinding[], prev
   await tx.delete(verifications);
   await tx.delete(accounts).where(eq(accounts.providerId, "oidc"));
   await tx.delete(settings).where(eq(settings.key, "directory"));
-  await tx.update(users).set({ role: null, roleSource: null, directoryId: null, roleCheckedAt: null });
+  await tx.update(users).set({
+    role: null,
+    roleSource: null,
+    directoryId: null,
+    roleCheckedAt: null,
+    nativeRevision: null,
+    nativeGroups: null,
+  });
   for (const link of links) {
     await tx.insert(accounts).values({ providerId: "oidc", accountId: link.subject, userId: link.userId });
     await tx
@@ -200,6 +222,12 @@ export async function staffCommand(args: string[], io: CliIo) {
           id: person.id,
           email: person.email,
           role: person.role,
+          ...(current?.policy.native
+            ? {
+                subject: person.directoryId,
+                assignedRole: current.links.find((link) => link.userId === person.id)?.role ?? null,
+              }
+            : {}),
           linked: current?.links.some((link) => link.userId === person.id) ?? false,
         })),
       };
@@ -215,6 +243,8 @@ export async function staffCommand(args: string[], io: CliIo) {
       // Never reactivate a person removed during a cutover.
       const retained = new Set(current.links.map((link) => link.userId));
       const links = previous.links.filter((link) => retained.has(link.userId));
+      if (previous.policy.native && !links.some((link) => link.role === "superadmin"))
+        throw refused("Review a mapping with a superadmin before restoring access.");
       if (!links.length) throw refused("No earlier account is still assigned. Review a new mapping.");
       await tx.update(staffRevisions).set({ active: false }).where(eq(staffRevisions.id, current.id));
       revision = await activate(tx, previous.policy, links, previous.previousId);

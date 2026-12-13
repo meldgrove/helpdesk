@@ -1,5 +1,9 @@
 import type { ErrorBody } from "@helpdesk/shared/api/common";
 
+export function verifyPasskey() {
+  window.dispatchEvent(new Event("helpdesk:verify"));
+}
+
 /** An error response of the API, with its status, code and field messages. */
 export class ApiError extends Error {
   constructor(
@@ -13,6 +17,7 @@ export class ApiError extends Error {
   ) {
     super(message);
     this.name = "ApiError";
+    if (code === "reauth_required") verifyPasskey();
   }
 }
 

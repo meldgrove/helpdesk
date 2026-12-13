@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createHash, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { config } from "../config";
 
 /** Encrypts a stored credential (API key, token) with AES-256-GCM and ENCRYPTION_KEY. */
@@ -39,4 +39,8 @@ export function decryptSecret(stored: string): string {
 /** What the admin interface shows of a stored secret: its last four characters. */
 export function secretHint(plain: string): string {
   return plain.length > 8 ? `…${plain.slice(-4)}` : "…";
+}
+
+export function sha256(value: string) {
+  return createHash("sha256").update(value).digest("hex");
 }

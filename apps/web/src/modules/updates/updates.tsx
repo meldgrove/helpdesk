@@ -1,7 +1,8 @@
+import { updateTransport } from "@/lib/update-transport";
 import type { ReactNode } from "react";
 import { UpdatesProvider } from "@meldgrove/ui/updates";
 import { useHasRole } from "@/hooks/use-me";
-import { apiUrl, sessionEnded } from "@/lib/api";
+import { sessionEnded } from "@/lib/api";
 
 /** Section "Automatic updates" of the deployment guide, for superadmins without an update service. */
 const DEPLOYMENT_GUIDE =
@@ -19,7 +20,7 @@ export function SuperadminUpdates({ appName, children }: { appName: string; chil
       appName={appName}
       // The systemd unit of a server set up as in docs/deployment.md.
       project="helpdesk"
-      url={apiUrl("/updates")}
+      transport={updateTransport}
       guideUrl={DEPLOYMENT_GUIDE}
       // US English dates, as everywhere in the app.
       dateLocale="en-US"

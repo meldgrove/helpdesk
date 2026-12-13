@@ -14,10 +14,10 @@ notes; requesters follow their requests and get emails at each step.
 - **Tickets**: assignment, due dates, replies and internal notes, files,
   activity history. A requester's reply to a done request reopens it for 14
   days.
-- **Access** requires OpenID Connect and a
-  [reviewed assignment](docs/identity-and-access.md). Requester, operator,
-  admin and superadmin roles come from provider groups or explicit local
-  assignments.
+- **Sign-in** uses [Meldgrove IAM passkeys](docs/identity-and-access.md#iam-passkeys)
+  or a direct OpenID Connect provider. With IAM, approved groups give
+  requester or operator access. Admin and superadmin assignments require
+  separate review.
 - **Email and Slack**: requesters get emails when a request is received,
   answered and done; new tickets are posted to a Slack channel; assignees
   hear about their tickets by email or Slack direct message. Email over

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { config } from "../config";
+import { config, resetConfigForTests } from "../config";
 import { directoryFingerprint } from "../auth/policy";
 import { notifications, users, staffRevisions } from "../db/schema";
 import { encryptSecret } from "../core/crypto";
@@ -35,6 +35,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  resetConfigForTests();
   vi.restoreAllMocks();
 });
 
@@ -66,6 +68,7 @@ async function assign(userId: string) {
         issuer: config().OIDC_ISSUER,
         clientId: config().OIDC_CLIENT_ID,
         mode: "oidc",
+        ...(config().IAM_NATIVE ? { native: true as const } : {}),
         source: "id_token",
         maxAgeSeconds: 600,
         directory: directoryFingerprint(),
@@ -78,6 +81,39 @@ async function assign(userId: string) {
 }
 
 describe("deliverDue", () => {
+  it("checks native permissions before sending personal messages after the deadline", async () => {
+    vi.stubEnv("IAM_NATIVE", "1");
+    vi.stubEnv("OIDC_ISSUER", "https://login.example.org");
+    vi.stubEnv("GROUP_OPERATORS", "operators");
+    resetConfigForTests();
+    const db = getDb();
+    await setUpIntegrations(db);
+    const person = await createUser("operator");
+    await assign(person.id);
+    await db
+      .update(users)
+      .set({
+        roleSource: "sign_in",
+        nativeRevision: "v1",
+        nativeGroups: ["operators"],
+        roleCheckedAt: new Date(0),
+      })
+      .where(eq(users.id, person.id));
+    const item = () =>
+      queue({ kind: "ticket_assigned", recipientUserId: person.id, recipient: person.email });
+    const status = { active: true, sub: "known", revision: "v1", groups: ["operators"] };
+    answer = () => Response.json({ ...status, revision: "v2" });
+    const stale = await item();
+    await deliverDue();
+    expect((await stateOf(stale.id)).status).toBe("skipped");
+    expect(calls.map((call) => call.url)).toEqual(["https://login.example.org/native/status"]);
+    expect(JSON.parse(calls[0]!.body)).not.toHaveProperty("sid");
+    answer = (url) =>
+      url.endsWith("/native/status") ? Response.json(status) : new Response("", { status: 202 });
+    const current = await item();
+    await deliverDue();
+    expect((await stateOf(current.id)).status).toBe("sent");
+  });
   it("skips queued assignments after a downgrade, directory expiry, or offboarding", async () => {
     await setUpIntegrations(getDb());
     const recipient = await createUser("operator");
@@ -292,6 +328,8 @@ describe("deliverDue", () => {
   // Needs Mailpit (compose.dev.yaml, or the CI service): MAILPIT_SMTP_PORT and MAILPIT_API_URL.
   it.skipIf(!process.env.MAILPIT_API_URL)("sends email over SMTP", async () => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    resetConfigForTests();
     const subject = `SMTP test ${Date.now()}`;
     await putSetting(getDb(), "email", {
       provider: "smtp",

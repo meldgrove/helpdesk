@@ -9,6 +9,7 @@ export type UserPrincipal = {
   role: Role;
   image: string | null;
   notifyVia: NotifyChannel;
+  nativeFreshUntil?: number;
 };
 
 const OPERATOR = Symbol("operator");

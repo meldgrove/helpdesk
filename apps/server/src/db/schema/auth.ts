@@ -31,6 +31,8 @@ export const users = pgTable(
     role: text("role"),
     /** Directory sync, sign-in claim or reviewed local assignment. */
     roleSource: text("role_source"),
+    nativeRevision: text("native_revision"),
+    nativeGroups: jsonb("native_groups").$type<string[]>(),
     roleCheckedAt: timestamp("role_checked_at", { withTimezone: true }),
     /** The person's ID at the identity provider (Keycloak user ID, OIDC subject). */
     directoryId: text("directory_id").unique(),
@@ -49,6 +51,7 @@ export type StaffPolicy = {
   issuer: string;
   clientId: string;
   mode: "local" | "keycloak" | "oidc";
+  native?: true;
   source?: "id_token" | "userinfo";
   maxAgeSeconds: number;
   directory: string | null;
@@ -77,6 +80,9 @@ export const sessions = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     staffRevision: uuid("staff_revision"),
+    nativeSid: text("native_sid"),
+    nativeValidUntil: timestamp("native_valid_until", { withTimezone: true }),
+    nativeLogoutUrl: text("native_logout_url"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     token: text("token").notNull().unique(),
     ipAddress: text("ip_address"),
@@ -89,6 +95,13 @@ export const sessions = pgTable(
   },
   (table) => [index("idx_sessions_user").on(table.userId)],
 );
+
+// Only digests are retained. The expiry bounds replay protection across
+// replicas and across changes to the operator's reviewed mapping.
+export const iamLogoutReceipts = pgTable("iam_logout_receipts", {
+  digest: text("digest").primaryKey(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
 
 export const accounts = pgTable(
   "accounts",

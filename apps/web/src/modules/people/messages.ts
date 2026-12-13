@@ -31,6 +31,9 @@ export const messages = defineMessages({
       "Roles come from Keycloak groups, synced every {minutes} minutes and at each sign-in. Mapped staff can be assigned before their first sign-in.",
     modeKeycloakNoInterval:
       "Roles come from Keycloak groups, synced regularly and at each sign-in. Mapped staff can be assigned before their first sign-in.",
+    modeNative: "Approved IAM groups grant requester or operator access on first sign-in.",
+    changeNative:
+      "Admin and superadmin roles require a reviewed assignment and privileged recovery protection in IAM.",
     modeOidc:
       "Roles come from the groups claim at each sign-in. Mapped accounts get a role after their first sign-in.",
     changeRoles:

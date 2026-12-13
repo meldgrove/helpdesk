@@ -10,6 +10,8 @@ import { AppError, zodFieldErrors } from "./errors";
 import { authenticate, requestId, requestLog, sameOrigin } from "./middleware";
 import { webApp } from "./static";
 import { withStaffRequest } from "../auth/sign-in";
+import { config } from "../config";
+import { backchannelLogout } from "../auth/logout";
 import { auth } from "../auth/auth";
 import { CLIENT_IP_HEADER, clientIp } from "./client-ip";
 import { API_MODULES } from "../modules";
@@ -33,7 +35,7 @@ export function createApp() {
         imgSrc: ["'self'", "data:", "blob:", "https:"],
         fontSrc: ["'self'", "data:"],
         connectSrc: ["'self'", ...errorReportingSources()],
-        formAction: ["'self'"],
+        formAction: ["'self'", ...(config().IAM_NATIVE ? [config().OIDC_ISSUER] : [])],
         frameAncestors: ["'none'"],
         baseUri: ["'self'"],
         objectSrc: ["'none'"],
@@ -91,10 +93,18 @@ export function createApp() {
     const headers = new Headers(c.req.raw.headers);
     headers.set(CLIENT_IP_HEADER, clientIp(c) ?? "unknown");
     const body = c.req.method === "GET" ? undefined : c.req.raw.body;
+    const url = new URL(c.req.raw.url);
+    if (config().IAM_NATIVE) {
+      if (url.pathname === "/api/auth/sign-in/social") url.pathname = "/api/auth/staff-oidc/start";
+      else if (url.pathname === "/api/auth/callback/oidc" && c.req.method === "GET")
+        url.pathname = "/api/auth/staff-oidc/callback";
+      else if (url.pathname === "/api/auth/sign-out") url.pathname = "/api/auth/staff-oidc/sign-out";
+      else return c.body(null, 405);
+    }
     try {
       return await withStaffRequest(() =>
         auth().handler(
-          new Request(c.req.raw.url, {
+          new Request(url, {
             method: c.req.method,
             headers,
             body,
@@ -118,6 +128,17 @@ export function createApp() {
   app.post("/api/auth/sign-in/social", jsonLimit, authHandler);
   app.post("/api/auth/sign-out", jsonLimit, authHandler);
 
+  if (config().IAM_NATIVE) {
+    app.post("/api/auth/backchannel-logout", bodyLimit({ maxSize: 20_000 }), async (c) => {
+      if (
+        c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !==
+        "application/x-www-form-urlencoded"
+      )
+        return c.body(null, 400);
+      const tokens = new URLSearchParams(await c.req.text()).getAll("logout_token");
+      return c.body(null, tokens.length === 1 && (await backchannelLogout(tokens[0]!)) ? 200 : 400);
+    });
+  }
   app.route("/api/v1/hooks/switcher", switcherHooks);
   const api = new Hono<AppEnv>();
   const uploadLimit = bodyLimit({ maxSize: MAX_ATTACHMENT_BYTES + 64 * 1024 });

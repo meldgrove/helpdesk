@@ -139,7 +139,7 @@ alert. A rejected service account or missing permission still logs an error.
 
 ## Sign-in and roles
 
-Better Auth verifies the ID token and uses PKCE. The callback and session
+For direct OIDC, Better Auth verifies the ID token and uses PKCE. The callback and session
 belong to one revision of the [reviewed account mapping](identity-and-access.md).
 Sign-in uses the issuer and subject, with automatic sign-up and email linking
 disabled. The directory checks one explicit group source, or the operator
@@ -148,6 +148,18 @@ assigns local roles. The Keycloak sync updates only mapped subjects.
 on every request. A role change revokes sessions. No provider tokens are
 kept. The worker checks that personal notification recipients still have
 access before delivery.
+
+With IAM passkeys, `auth/oidc.ts` uses `openid-client` for signed OIDC code
+flow with PKCE and Better Auth for the session cookie. One-use state and
+the verifier live in the database. The ID token is retained only inside
+an encrypted logout URL. Browser sign-out posts the hint to the issuer.
+`auth/logout.ts` verifies signed logout tokens with `jose`, records their
+digests and revokes either one browser or the entire subject. The mapping
+can gain ordinary subject links at sign-in. Privileged links require
+explicit review and IAM recovery protection. `auth/native.ts` tracks the
+last verified permissions revision per person and a separate deadline
+for each browser. The switcher and worker verify the person independently
+of browser sessions.
 
 ## Web app
 

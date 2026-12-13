@@ -15,6 +15,11 @@ export function withStaffRequest<T>(run: () => T): T {
   return proofs.run({}, run);
 }
 
+export function recordProof(proof: Proof) {
+  const request = proofs.getStore();
+  if (request) request.staff = proof;
+}
+
 export async function sessionProof(userId: string) {
   const proof = proofs.getStore()?.staff;
   if (!proof || proof.userId !== userId || proof.expiresAt <= new Date()) return null;
