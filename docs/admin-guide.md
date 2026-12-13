@@ -149,10 +149,12 @@ needs upgrade steps waits for you: take the steps from its release notes on
 the server first. When an update fails, the icon turns into a warning with
 the reason, and the version before keeps running.
 
-**Administration → Updates** shows the installed version and when updates
-install. Keep automatic updates on **Stable**. If an older installation
-still offers Preview, switch it to Stable. Check database compatibility
-before replacing an installed development build.
+Under **Administration → Updates**, choose **Stable** (default),
+**Unstable** for release candidates and newer final releases, **main**
+for development, or **Manual only** to keep checks and install by click.
+The server must support the selected mode. Changing modes never installs
+an older version.
+
 When the update service takes requests without a token, the page warns
 (updater 0.2.4 and later):
 [Protect the update service](deployment.md#protect-the-update-service).

@@ -165,30 +165,40 @@ describe("updates", () => {
     expect(await getDb().select().from(auditLog)).toEqual([]);
   });
 
-  it("switch the channel and record it", async () => {
-    const refused = await request("POST", "/api/v1/updates/channel", {
-      userId: superadmin.id,
-      body: { channel: "preview" },
+  const channels = ["stable", "unstable", "main", "manual"] as const;
+  it.each(channels)("saves and audits the %s update mode", async (channel) => {
+    const status = updaterStatus({
+      channels: [...channels],
+      channel,
+      automatic: channel !== "manual",
+      available: null,
     });
-    expect(refused.status).toBe(400);
-    const stable = updaterStatus({ channel: "stable", cooldown: null });
-    updater.respond(() => ({ body: stable }));
-
+    updater.respond(() => ({ body: status }));
     const response = await request("POST", "/api/v1/updates/channel", {
       userId: superadmin.id,
-      body: { channel: "stable" },
+      body: { channel },
     });
-
     expect(response.status).toBe(200);
-    expect(response.body.updater).toEqual(stable);
+    expect(response.body.updater).toEqual(status);
     expect(updater.calls).toEqual([
-      { method: "POST", path: "/v1/channel", body: { channel: "stable" }, authorization: `Bearer ${TOKEN}` },
+      { method: "POST", path: "/v1/channel", body: { channel }, authorization: `Bearer ${TOKEN}` },
     ]);
+    const labels = { stable: "Stable", unstable: "Unstable", main: "Main", manual: "Manual only" };
     expect(await lastAudit()).toMatchObject({
       action: "update.channel",
-      entityId: "stable",
-      summary: "Switched updates to Stable",
+      entityId: channel,
+      actorUserId: superadmin.id,
+      summary: `Switched updates to ${labels[channel]}`,
     });
+  });
+
+  it("audits neither Preview nor a channel the updater did not confirm", async () => {
+    const change = (channel: string) =>
+      request("POST", "/api/v1/updates/channel", { userId: superadmin.id, body: { channel } });
+    expect((await change("preview")).status).toBe(400);
+    expect(updater.calls).toEqual([]);
+    expect((await change("main")).status).toBe(409);
+    expect(await lastAudit()).toBeUndefined();
   });
 
   it("are off without a call when UPDATER_URL is empty", async () => {
