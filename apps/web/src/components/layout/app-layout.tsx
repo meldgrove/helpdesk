@@ -1,3 +1,4 @@
+import { useApplications } from "@/hooks/use-switcher";
 import { Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { LifeBuoy } from "lucide-react";
@@ -29,6 +30,7 @@ const AppLink: FrameLink = ({ href, ...props }) => (
 /** The signed-in application frame: @meldgrove/ui's AppFrame with Helpdesk's navigation. */
 export function AppLayout() {
   const me = useMe();
+  const applications = useApplications();
   const t = useT(navMessages);
   const ts = useT(settingsMessages);
   const router = useRouter();
@@ -81,6 +83,7 @@ export function AppLayout() {
   return (
     <SuperadminUpdates appName={appName}>
       <AppFrame
+        applications={applications}
         app={{ name: appName, icon: <LifeBuoy /> }}
         nav={nav}
         pathname={pathname}

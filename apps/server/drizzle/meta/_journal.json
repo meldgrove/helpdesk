@@ -36,6 +36,13 @@
       "when": 1797076447873,
       "tag": "0004_staff_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797150473523,
+      "tag": "0005_app_switcher",
+      "breakpoints": true
     }
   ]
 }

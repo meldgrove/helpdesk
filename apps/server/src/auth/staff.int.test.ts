@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { switchAccess, switchIdentity } from "../switch-access";
 import { runCli } from "../cli/main";
 import { resetConfigForTests } from "../config";
 import { getDb } from "../db/client";
@@ -165,6 +166,23 @@ describe("staff sign-in and provider migration", () => {
       ).status,
     ).toBe(400);
   });
+  it("requires a fresh reviewed subject for the switcher, independent of sessions", async () => {
+    await apply(initial());
+    const identity = { issuer, subject };
+    expect(await switchAccess(identity)).toBeNull();
+    const user = (await login()).body;
+    await getDb().delete(sessions);
+    expect(await switchIdentity(user.id)).toEqual(identity);
+    expect(await switchAccess(identity)).toBe("superadmin");
+    expect(await switchAccess({ issuer, subject: email })).toBeNull();
+    expect(await switchAccess({ issuer: issuer + "/other", subject })).toBeNull();
+    await getDb()
+      .update(users)
+      .set({ roleCheckedAt: new Date(0) })
+      .where(eq(users.id, user.id));
+    expect(await switchAccess(identity)).toBeNull();
+    expect(await switchIdentity(user.id)).toBeNull();
+  });
   it("enforces signed token, issuer, audience, party, nonce, issue time and expiry", async () => {
     await apply(initial());
     const now = Math.floor(Date.now() / 1000);
@@ -228,6 +246,7 @@ describe("staff sign-in and provider migration", () => {
       1,
     );
     await apply(original);
+    expect(await switchAccess({ issuer, subject })).toBe("superadmin");
     overrides = { groups: [] };
     const first = await (await pending())();
     expect((await me(first)).body.id).toBe(admin.id);
@@ -236,6 +255,8 @@ describe("staff sign-in and provider migration", () => {
     const { revision } = await apply({ policy: policy(), assignments: [retained], unassigned: [admin.id] });
     expect((await me(first)).status).toBe(401);
     expect((await login()).status).toBe(401);
+    expect(await switchAccess({ issuer, subject })).toBeNull();
+    expect(await switchAccess({ issuer, subject: "other" })).toBe("user");
     await staff(["rollback", "--revision", revision]);
     expect((await login()).status).toBe(401);
     overrides = { sub: "other", groups: [] };

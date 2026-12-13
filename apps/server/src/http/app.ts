@@ -1,3 +1,4 @@
+import { switcherHooks } from "../modules/switcher/routes";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
@@ -117,6 +118,7 @@ export function createApp() {
   app.post("/api/auth/sign-in/social", jsonLimit, authHandler);
   app.post("/api/auth/sign-out", jsonLimit, authHandler);
 
+  app.route("/api/v1/hooks/switcher", switcherHooks);
   const api = new Hono<AppEnv>();
   const uploadLimit = bodyLimit({ maxSize: MAX_ATTACHMENT_BYTES + 64 * 1024 });
   api.use(

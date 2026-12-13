@@ -85,3 +85,28 @@ network ([Protect the update service](deployment.md#protect-the-update-service))
 
 `SLACK_API_URL` and `MAILERSEND_API_URL` point Slack and MailerSend at
 stand-ins.
+
+## Switch between Meldgrove apps
+
+Set `HUB_ORIGIN` to the exact HTTPS origin of Hub, for example
+`https://hub.example.invalid`. In Hub set `HELPDESK_ORIGIN` to the
+HTTPS origin of Helpdesk. Use different origins without paths or trailing
+slashes. Restart both apps. Keep request and response bodies out of
+logs. Both servers must reach `POST /api/v1/hooks/switcher` on the other.
+
+The same account must be an explicitly assigned superadmin in both apps.
+Both clients must receive the same OpenID Connect issuer and subject.
+In **Administration → Integrations**, find **App switcher**, verify the Hub address
+and choose **Create connection code**. Within ten minutes, enter the
+code in **Hub → Administration → App switcher** for this installation.
+
+People can now open the sidebar switcher in any connected app. The menu
+includes only destinations that confirm current access for that person.
+The servers share the issuer and subject for this check. Each destination
+still checks sign-in and access. An unavailable app stays hidden.
+Switching grants no access to records or AI clients. Personal session
+links are no longer used.
+
+A superadmin can disconnect from either app. If a server is offline,
+disconnect its remaining entry before reconnecting. For more detail see
+[Hub's setup guide](https://github.com/meldgrove/hub/blob/main/docs/app-switching.md).

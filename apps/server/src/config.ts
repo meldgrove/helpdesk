@@ -41,6 +41,12 @@ const schema = z
     PORT: withDefault(z.coerce.number().int().min(1).max(65535), 3000),
     HOST: withDefault(z.string(), "0.0.0.0"),
     /** The public URL of the app, e.g. https://helpdesk.example.org */
+    HUB_ORIGIN: optional(
+      z.string().refine((value) => {
+        const url = URL.parse(value);
+        return url?.protocol === "https:" && value === url.origin;
+      }, "Use an exact HTTPS origin without a path"),
+    ),
     APP_URL: withDefault(z.url(), "http://localhost:3000"),
     APP_NAME: withDefault(z.string().min(1).max(100), "Helpdesk"),
     DATABASE_URL: z.string().min(1),
