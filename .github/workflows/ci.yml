@@ -134,7 +134,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build -t helpdesk:ci .
+      - run: docker build --build-arg APP_VERSION=1.0.0 --label org.opencontainers.image.version=1.0.0 -t helpdesk:ci .
       - name: The image runs as a non-root user
         run: test "$(docker run --rm --entrypoint id helpdesk:ci -u)" = "1000"
       - name: The image excludes browser source maps
@@ -146,3 +146,12 @@ jobs:
         run: |
           docker run --rm helpdesk:ci cli help | grep -q "cli settings apply"
           docker run --rm --entrypoint cli helpdesk:ci help | grep -q "cli settings apply"
+      - name: Get the guided installation test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: meldgrove/updater
+          ref: ea0a12917bc0302d9cfaee9ab1cd51998be937e1
+          path: .ci-updater
+          persist-credentials: false
+      - name: Install on a fresh server and repair a disabled updater
+        run: sudo python3 .ci-updater/test/guided.py helpdesk helpdesk:ci

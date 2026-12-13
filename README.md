@@ -32,6 +32,16 @@ notes; requesters follow their requests and get emails at each step.
 Hono server, React web app and PostgreSQL in one Docker image, with error
 reports and performance data for Sentry.
 
+## Install on Linux
+
+From a trusted release checkout on a new Docker server with systemd,
+follow the [guided installation](docs/deployment.md#guided-installation).
+It configures the app and verifies automatic Stable updates.
+
+```sh
+sudo ./meldgrove install helpdesk
+```
+
 ## Try it
 
 You need Docker and Node.js 26.
