@@ -22,7 +22,7 @@ function UpdatesContent() {
       />
       <Card>
         <CardContent>
-          <UpdatesSettings />
+          <UpdatesSettings repairCommand="sudo ./meldgrove repair helpdesk" />
         </CardContent>
       </Card>
     </Page>
