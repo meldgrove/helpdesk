@@ -1,19 +1,8 @@
+import { updateTransport } from "@/lib/update-transport";
 import type { ReactNode } from "react";
-import { UpdatesProvider, fetchTransport, type UpdatesTransport } from "@meldgrove/ui/updates";
+import { UpdatesProvider } from "@meldgrove/ui/updates";
 import { useHasRole } from "@/hooks/use-me";
-import { ApiError, apiUrl, sessionEnded } from "@/lib/api";
-
-// Only a real loss of access should stop update polling. A verification
-// prompt leaves the pending choice intact for the user to retry.
-const transport: UpdatesTransport = {
-  async request(input) {
-    const answer = await fetchTransport({ url: apiUrl("/updates") }).request(input);
-    const error = (answer.data as { error?: { code?: string; message?: string } } | null)?.error;
-    if (answer.status === 403 && error?.code === "reauth_required")
-      throw new ApiError(answer.status, error.code, error.message ?? "");
-    return answer;
-  },
-};
+import { sessionEnded } from "@/lib/api";
 
 /** Section "Automatic updates" of the deployment guide, for superadmins without an update service. */
 const DEPLOYMENT_GUIDE =
@@ -31,7 +20,7 @@ export function SuperadminUpdates({ appName, children }: { appName: string; chil
       appName={appName}
       // The systemd unit of a server set up as in docs/deployment.md.
       project="helpdesk"
-      transport={transport}
+      transport={updateTransport}
       guideUrl={DEPLOYMENT_GUIDE}
       // US English dates, as everywhere in the app.
       dateLocale="en-US"
