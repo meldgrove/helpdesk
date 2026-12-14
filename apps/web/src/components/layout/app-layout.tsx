@@ -1,9 +1,9 @@
+import { appIcons } from "@/app-icons";
 import { toast } from "sonner";
 import { submitLogout, verifyIdentity } from "@/lib/iam";
 import { useApplications } from "@/hooks/use-switcher";
 import { Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { LifeBuoy } from "lucide-react";
 import { hasRole, isStaff } from "@helpdesk/shared/roles";
 import type { TicketSummary } from "@helpdesk/shared/api/tickets";
 import { AppFrame, type FrameLink, type NavGroup, type SearchResult } from "@meldgrove/ui/app-frame";
@@ -98,7 +98,7 @@ export function AppLayout() {
     <SuperadminUpdates appName={appName}>
       <AppFrame
         applications={applications}
-        app={{ name: DEFAULT_APP_NAME, icon: <LifeBuoy /> }}
+        app={{ name: DEFAULT_APP_NAME, icon: appIcons.helpdesk }}
         nav={nav}
         pathname={pathname}
         link={AppLink}
