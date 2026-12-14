@@ -13,12 +13,12 @@ export function roleGroups(): Record<Role, string | null> {
 }
 
 /** Group paths and names compare without leading or trailing slashes. */
-const normalize = (group: string) => group.trim().replace(/^\/+|\/+$/g, "");
+export const normalizeGroup = (group: string) => group.trim().replace(/^\/+|\/+$/g, "");
 
 /** True when `member` is `group` or one of its subgroups (`/a/b` is in `/a`). */
 export function inGroup(member: string, group: string): boolean {
-  const a = normalize(member);
-  const b = normalize(group);
+  const a = normalizeGroup(member);
+  const b = normalizeGroup(group);
   return b !== "" && (a === b || a.startsWith(`${b}/`));
 }
 

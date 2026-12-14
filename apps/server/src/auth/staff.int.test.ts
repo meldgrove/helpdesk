@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { switchAccess, switchIdentity } from "../switch-access";
+import { expiredSwitchGroups, switchAccess, switchIdentity } from "../switch-access";
 import { createApp } from "../http/app";
 import { runCli } from "../cli/main";
 import { resetConfigForTests } from "../config";
@@ -210,6 +210,11 @@ describe("staff sign-in and provider migration", () => {
       .where(eq(users.id, user.id));
     expect(await switchAccess(identity)).toBeNull();
     expect(await switchIdentity(user.id)).toBeNull();
+    expect(await expiredSwitchGroups(identity)).toContain("/helpdesk/superadmins");
+    expect(await expiredSwitchGroups({ ...identity, issuer: issuer + "/other" })).toEqual([]);
+    overrides = { groups: [] };
+    expect((await login()).status).toBe(401);
+    expect(await expiredSwitchGroups(identity)).toEqual([]);
   });
   it("enforces signed token, issuer, audience, party, nonce, issue time and expiry", async () => {
     await apply(initial());
