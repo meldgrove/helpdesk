@@ -1,8 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 32 32" color="#262626">
-  <style>@media (prefers-color-scheme: dark) { svg { color: #0A0A0A; } }</style>
-  <path fill="#737373" d="M9.3 0H28.5A3.5 3.5 0 0 1 32 3.5V22.7A9.3 9.3 0 0 1 22.7 32H3.5A3.5 3.5 0 0 1 0 28.5V9.3A9.3 9.3 0 0 1 9.3 0Z"/>
-  <path fill="#95BDA8" transform="translate(2 2) scale(.875)" d="M9.3 0H28.5A3.5 3.5 0 0 1 32 3.5V22.7A9.3 9.3 0 0 1 22.7 32H3.5A3.5 3.5 0 0 1 0 28.5V9.3A9.3 9.3 0 0 1 9.3 0Z"/>
-  <g fill="currentColor" transform="scale(2)">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 32 32">
+  <path fill="#008365" d="M9.3 0H28.5A3.5 3.5 0 0 1 32 3.5V22.7A9.3 9.3 0 0 1 22.7 32H3.5A3.5 3.5 0 0 1 0 28.5V9.3A9.3 9.3 0 0 1 9.3 0Z"/>
+  <g fill="#FFFFFF" transform="scale(2)">
     <path fill-rule="evenodd" transform="rotate(-13 8 8)" d="M2 5Q2 4 3 4H13Q14 4 14 5V6Q10.4 8 14 10V11Q14 12 13 12H3Q2 12 2 11V10Q5.6 8 2 6ZM9 5V7H10.5V5ZM9 9V11H10.5V9Z"/>
   </g>
 </svg>
