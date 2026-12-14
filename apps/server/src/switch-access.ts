@@ -1,6 +1,8 @@
 import { nativeAccess } from "./auth/native";
 import { eq, type SQL } from "drizzle-orm";
 import { roleSchema } from "@helpdesk/shared/roles";
+import { config } from "./config";
+import { normalizeGroup, roleGroups } from "./directory/groups";
 import { configured } from "./auth/policy";
 import { getDb } from "./db/client";
 import { staffRevisions, users } from "./db/schema";
@@ -8,7 +10,7 @@ import { staffRevisions, users } from "./db/schema";
 type Identity = { issuer: string; subject: string };
 
 /** Match the active, reviewed subject and check access in one database snapshot. */
-async function staff(where: SQL) {
+async function reviewed(where: SQL) {
   const [row] = await getDb()
     .select({ person: users, active: staffRevisions })
     .from(users)
@@ -22,19 +24,42 @@ async function staff(where: SQL) {
     (entry) => entry.userId === person.id && entry.subject === person.directoryId,
   );
   if (!link) return null;
-  if (active.policy.native) {
-    if (!(await nativeAccess(getDb(), person, active))) return null;
-  } else if (active.policy.mode === "local") {
+  let expired = false;
+  if (active.policy.mode === "local") {
     if (person.roleSource !== "local" || person.role !== link.role) return null;
-  } else {
+  } else if (!active.policy.native) {
     if (
       person.roleSource !== (active.policy.mode === "keycloak" ? "directory" : "sign_in") ||
-      !person.roleCheckedAt ||
-      person.roleCheckedAt.getTime() <= Date.now() - active.policy.maxAgeSeconds * 1000
+      !person.roleCheckedAt
     )
       return null;
+    expired = person.roleCheckedAt.getTime() <= Date.now() - active.policy.maxAgeSeconds * 1000;
   }
-  return { role: person.role, identity: { issuer: active.policy.issuer, subject: person.directoryId } };
+  return { person, active, expired, identity: { issuer: active.policy.issuer, subject: person.directoryId } };
+}
+
+// A removed role fails the reviewed mapping above. Never substitute a
+// Keycloak lookup for IAM native status or a custom claim.
+export async function expiredSwitchGroups(identity: Identity): Promise<string[]> {
+  const row = await reviewed(eq(users.directoryId, identity.subject));
+  if (
+    !row ||
+    row.identity.issuer !== identity.issuer ||
+    !row.expired ||
+    (row.active.policy.mode === "oidc" && config().OIDC_GROUPS_CLAIM !== "groups")
+  )
+    return [];
+  return Object.values(roleGroups()).flatMap((group) => {
+    const path = group && normalizeGroup(group);
+    return path ? ["/" + path] : [];
+  });
+}
+
+async function staff(where: SQL) {
+  const row = await reviewed(where);
+  if (!row || row.expired) return null;
+  if (row.active.policy.native && !(await nativeAccess(getDb(), row.person, row.active))) return null;
+  return { role: row.person.role, identity: row.identity };
 }
 
 export async function switchAccess(identity: Identity): Promise<"superadmin" | "user" | null> {
