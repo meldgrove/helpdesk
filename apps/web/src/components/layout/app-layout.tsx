@@ -98,7 +98,7 @@ export function AppLayout() {
     <SuperadminUpdates appName={appName}>
       <AppFrame
         applications={applications}
-        app={{ name: appName, icon: <LifeBuoy /> }}
+        app={{ name: DEFAULT_APP_NAME, icon: <LifeBuoy /> }}
         nav={nav}
         pathname={pathname}
         link={AppLink}
