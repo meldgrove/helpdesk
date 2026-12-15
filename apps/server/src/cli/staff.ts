@@ -82,10 +82,17 @@ async function review(
 ) {
   const policy = {
     ...input.policy,
+    pilotOrigin: config().IAM_ORIGIN,
     directory: input.policy.mode !== "local" ? directoryFingerprint() : null,
   };
   if (!configured(policy)) throw refused("Check the configured provider, client and group rules.");
   if (!current && !input.assignments.length) throw refused("Review at least one initial assignment.");
+  if (
+    current &&
+    (current.policy.pilotOrigin !== policy.pilotOrigin ||
+      (policy.pilotOrigin && current.policy.clientId !== policy.clientId))
+  )
+    throw refused("The isolated ZITADEL pilot requires a fresh installation.");
   if (current && Boolean(current.policy.native) !== config().IAM_NATIVE)
     throw refused("Changing between direct sign-in and native IAM requires a fresh installation.");
   if (config().IAM_NATIVE && (input.legacyIssuer || (people.length && !current)))

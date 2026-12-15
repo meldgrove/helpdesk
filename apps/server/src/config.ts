@@ -76,6 +76,8 @@ const schema = z
     ATTACHMENTS_DIR: withDefault(z.string(), ".data/attachments"),
     /** Sign-in with an OpenID Connect provider (Keycloak, Microsoft Entra ID, Authentik, …). */
     IAM_NATIVE: withDefault(z.enum(["0", "1"]), "0").transform((value) => value === "1"),
+    IAM_ORIGIN: optional(z.string().min(1)),
+    IAM_ZITADEL_TOKEN: optional(z.string().regex(/^[a-f0-9]{64}$/)),
     OIDC_ISSUER: z.url(),
     OIDC_CLIENT_ID: z.string().min(1),
     OIDC_CLIENT_SECRET: z.string().min(1),
@@ -136,6 +138,24 @@ const schema = z
     const key = Buffer.from(value.ENCRYPTION_KEY, "base64");
     if (key.length !== 32) {
       ctx.addIssue({ code: "custom", path: ["ENCRYPTION_KEY"], message: "Must be 32 bytes, base64-encoded" });
+    }
+    if (value.IAM_ORIGIN || value.IAM_ZITADEL_TOKEN) {
+      const port = URL.parse(value.OIDC_ISSUER)?.port;
+      const suffix = port ? ":" + port : "";
+      if (
+        !value.IAM_NATIVE ||
+        !value.IAM_ZITADEL_TOKEN ||
+        value.IAM_ZITADEL_TOKEN === value.OIDC_CLIENT_SECRET ||
+        value.OIDC_ISSUER !== "https://login.localhost" + suffix ||
+        value.APP_URL !== "https://helpdesk.localhost" + suffix ||
+        value.IAM_ORIGIN !== "https://iam.localhost" + suffix
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["IAM_ORIGIN"],
+          message:
+            "The isolated ZITADEL pilot requires IAM_NATIVE=1, a dedicated IAM_ZITADEL_TOKEN and matching local HTTPS origins",
+        });
     }
     if (value.IAM_NATIVE) {
       for (const field of ["APP_URL", "OIDC_ISSUER"] as const) {
@@ -205,7 +225,11 @@ export function config(): Config {
     ...value,
     GROUP_ADMINS: value.IAM_NATIVE ? null : value.GROUP_ADMINS,
     GROUP_SUPERADMINS: value.IAM_NATIVE ? null : value.GROUP_SUPERADMINS,
-    OIDC_SCOPES: value.IAM_NATIVE ? "openid profile email groups" : value.OIDC_SCOPES,
+    OIDC_SCOPES: value.IAM_ZITADEL_TOKEN
+      ? "openid profile email"
+      : value.IAM_NATIVE
+        ? "openid profile email groups"
+        : value.OIDC_SCOPES,
     APP_URL: value.APP_URL.replace(/\/+$/, ""),
   };
   return cached;

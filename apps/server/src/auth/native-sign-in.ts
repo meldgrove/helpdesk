@@ -67,7 +67,7 @@ export async function confirmNative(
 ) {
   const native = nativeIdentity(claims, !!freshUserId);
   if (!native) return null;
-  const { sub, sid, mg_rev, groups } = native;
+  const { sub, sid, signed } = native;
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"iam-sub:" + sub}))`);
   const activeRevision = () =>
     tx
@@ -79,10 +79,14 @@ export async function confirmNative(
     return null;
   const assigned = policy.links.find((link) => link.subject === sub);
   if (freshUserId && freshUserId !== assigned?.userId) return null;
+  const admin = privileged(assigned?.role ?? "");
+  if (signed && (!nativeRole(signed.groups, assigned) || (admin && signed.mg_protected !== true)))
+    return null;
+  const decision = await verifyNative(sub, sid, signed, admin);
+  if (!decision) return null;
+  const { groups, revision: mg_rev, checkedAt: checked } = decision;
   const role = nativeRole(groups, assigned);
-  if (!role || (privileged(role) && native.mg_protected !== true)) return null;
-  const checked = await verifyNative(sub, sid, mg_rev, groups, privileged(role));
-  if (!checked) return null;
+  if (!role) return null;
   const validUntil = new Date(checked.getTime() + policy.policy.maxAgeSeconds * 1000);
   const expiresAt = new Date((native.auth_time + nativeSessionSeconds) * 1000);
   if (validUntil <= new Date() || expiresAt <= new Date()) return null;
@@ -114,5 +118,5 @@ export async function confirmNative(
       updatedAt: new Date(),
     })
     .where(eq(users.id, person.id));
-  return { userId: person.id, role, native, validUntil, expiresAt };
+  return { userId: person.id, role, native: { sub, sid, groups, mg_rev }, validUntil, expiresAt };
 }
