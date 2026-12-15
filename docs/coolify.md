@@ -60,8 +60,8 @@ commands, the setting names and an example body for each are in
 
 ## Backups
 
-For [Meldgrove Backups](deployment.md#backups), set `BACKUP_URL` and
-`BACKUP_TOKEN` (from the app's source in Backups) in the resource's
+For [Meldgrove Backup](deployment.md#backups), set `BACKUP_URL` and
+`BACKUP_TOKEN` (from the app's source in Backup) in the resource's
 environment variables and redeploy. Each deploy pulls the backup agent's
 image.
 
