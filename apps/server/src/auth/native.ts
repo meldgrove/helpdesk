@@ -21,13 +21,11 @@ const groups = z.array(z.string()).transform((values) => [...new Set(values)].so
 const identity = z.object({
   sub: z.string().regex(/^[\x21-\x7e]{1,255}$/),
   sid: opaque,
-  mg_rev: opaque,
-  mg_protected: z.boolean().optional(),
-  groups,
   auth_time: z.int().positive(),
   iat: z.int().positive(),
   exp: z.int().positive(),
 });
+const approval = z.object({ mg_rev: opaque, mg_protected: z.boolean().optional(), groups });
 const status = z.object({
   protected: z.boolean().optional(),
   active: z.literal(true),
@@ -35,6 +33,8 @@ const status = z.object({
   groups,
   revision: opaque,
 });
+
+const pilotStatus = status.extend({ issuer: opaque, client_id: opaque, protected: z.boolean() }).strict();
 
 export function nativeIdentity(claims: Record<string, unknown>, fresh: boolean) {
   const result = identity.safeParse(claims);
@@ -48,7 +48,10 @@ export function nativeIdentity(claims: Record<string, unknown>, fresh: boolean) 
     auth_time + (fresh ? freshSeconds : nativeSessionSeconds) <= now
   )
     return null;
-  return result.data;
+  // ZITADEL establishes identity only. IAM supplies the complete authorization decision.
+  const signed = config().IAM_ZITADEL_TOKEN ? null : approval.safeParse(claims);
+  if (signed && !signed.success) return null;
+  return { ...result.data, signed: signed?.data };
 }
 
 export function unchanged(left: string[] | null, right: string[]) {
@@ -60,31 +63,43 @@ export function unchanged(left: string[] | null, right: string[]) {
 export async function verifyNative(
   sub: string,
   sid: string | undefined,
-  revision: string,
-  expectedGroups: string[],
+  expected: { mg_rev: string; groups: string[] } | undefined,
   privileged: boolean,
 ) {
-  const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET } = config();
+  const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, IAM_ZITADEL_TOKEN, IAM_ORIGIN } = config();
+  if (!IAM_ZITADEL_TOKEN && !expected) return null;
   const checkedAt = new Date();
+  const body = { client_id: OIDC_CLIENT_ID, sub, sid };
+  const url = IAM_ZITADEL_TOKEN ? IAM_ORIGIN + "/pilot/status" : OIDC_ISSUER + "/native/status";
   try {
-    const response = await fetch(OIDC_ISSUER + "/native/status", {
+    const response = await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ client_id: OIDC_CLIENT_ID, client_secret: OIDC_CLIENT_SECRET, sub, sid }),
+      headers: {
+        "content-type": "application/json",
+        ...(IAM_ZITADEL_TOKEN && { authorization: "Bearer " + IAM_ZITADEL_TOKEN }),
+      },
+      body: JSON.stringify(
+        IAM_ZITADEL_TOKEN ? { ...body, issuer: OIDC_ISSUER } : { ...body, client_secret: OIDC_CLIENT_SECRET },
+      ),
       signal: AbortSignal.timeout(4000),
       redirect: "error",
       cache: "no-store",
     });
     if (!response.ok) return null;
-    const current = status.parse(await response.json());
+    const data: unknown = await response.json();
+    let current: z.infer<typeof status>;
+    if (IAM_ZITADEL_TOKEN) {
+      const bound = pilotStatus.parse(data);
+      if (bound.issuer !== OIDC_ISSUER || bound.client_id !== OIDC_CLIENT_ID) return null;
+      current = bound;
+    } else current = status.parse(data);
     if (
       (privileged && current.protected !== true) ||
       current.sub !== sub ||
-      current.revision !== revision ||
-      !unchanged(current.groups, expectedGroups)
+      (expected && (current.revision !== expected.mg_rev || !unchanged(current.groups, expected.groups)))
     )
       return null;
-    return checkedAt;
+    return { ...current, checkedAt };
   } catch {
     // Network failures and incomplete responses must never renew access.
     return null;
@@ -131,14 +146,14 @@ export async function nativeAccess(db: DbOrTx, person: Person, active: Revision,
   if (session && (!session.nativeSid || !session.nativeValidUntil || session.expiresAt <= now)) return false;
   if (roleCheckedAt.getTime() + maxAge > now.getTime() && (!session || session.nativeValidUntil! > now))
     return true;
-  const checked = await verifyNative(
+  const decision = await verifyNative(
     directoryId,
     session?.nativeSid ?? undefined,
-    nativeRevision,
-    nativeGroups,
+    { mg_rev: nativeRevision, groups: nativeGroups },
     privileged(role),
   );
-  if (!checked) return false;
+  if (!decision) return false;
+  const checked = decision.checkedAt;
   const until = new Date(checked.getTime() + maxAge);
   if (until <= new Date()) return false;
   const [updated] = await db

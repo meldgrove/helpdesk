@@ -90,6 +90,35 @@ describe("native IAM", () => {
     vi.stubEnv(key, value);
     expect(config).toThrow(/Invalid configuration/);
   });
+  it("restricts the ZITADEL pilot to a separate token and matching local HTTPS origins", () => {
+    const pilot = {
+      IAM_NATIVE: "1",
+      IAM_ORIGIN: "https://iam.localhost:8443",
+      IAM_ZITADEL_TOKEN: "a".repeat(64),
+      OIDC_ISSUER: "https://login.localhost:8443",
+      APP_URL: "https://helpdesk.localhost:8443",
+    };
+    for (const [key, value] of Object.entries(pilot)) vi.stubEnv(key, value);
+    expect(config().OIDC_SCOPES).toBe("openid profile email");
+    for (const [key, value] of [
+      ["IAM_NATIVE", "0"],
+      ["IAM_ORIGIN", ""],
+      ["IAM_ORIGIN", "https://iam.localhost:8443/"],
+      ["IAM_ORIGIN", "https://iam.localhost:8444"],
+      ["IAM_ZITADEL_TOKEN", ""],
+      ["IAM_ZITADEL_TOKEN", "a".repeat(63)],
+      ["IAM_ZITADEL_TOKEN", "A".repeat(64)],
+      ["OIDC_ISSUER", "https://login.example.invalid:8443"],
+      ["APP_URL", "https://helpdesk.localhost:8444"],
+    ] as const) {
+      vi.stubEnv(key, value);
+      resetConfigForTests();
+      expect(config).toThrow(/Invalid configuration/);
+      vi.stubEnv(key, pilot[key]);
+    }
+    vi.stubEnv("OIDC_CLIENT_SECRET", pilot.IAM_ZITADEL_TOKEN);
+    expect(config).toThrow(/Invalid configuration/);
+  });
   it("can close ordinary enrollment without removing the reviewed superadmin", () => {
     vi.stubEnv("GROUP_OPERATORS", "-");
     vi.stubEnv("GROUP_REQUESTERS", "-");

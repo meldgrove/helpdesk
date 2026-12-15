@@ -109,6 +109,28 @@ Meldgrove apps. Other devices stay signed in. Signed logout messages can
 also revoke every session for one person after a reduction in access.
 Session revocation leaves the reviewed subject and ticket history in place.
 
+### Isolated ZITADEL pilot
+
+Only use a new disposable database and the local pilot. Keep `IAM_NATIVE=1`
+and `DIRECTORY=oidc`. Set `APP_URL=https://helpdesk.localhost:PORT`,
+`OIDC_ISSUER=https://login.localhost:PORT` and
+`IAM_ORIGIN=https://iam.localhost:PORT` with the same HTTPS port. Set
+`IAM_ZITADEL_TOKEN` to Helpdesk's read-only IAM credential, 32 random bytes
+as 64 lowercase hex characters. Generate it separately from the OIDC client
+secret. Use the same configuration for the web process, worker and CLI.
+
+Register the client with ZITADEL and review the exact subjects using the
+staff commands above. Keep `"source": "id_token"` for identity. Include
+ordinary users in the mapping without a role if the ID token lacks their
+name or email. The review pins the IAM origin and client to this pilot.
+Changing an existing installation to or from the pilot is refused.
+
+Helpdesk requests `openid profile email`. Only IAM's `/pilot/status` response
+supplies groups, authorization revision and privileged recovery protection.
+Helpdesk checks the issuer, client and subject on sign-in and at every
+renewal. Privileged access still requires a reviewed local assignment.
+The same session and recheck deadlines apply.
+
 ## Direct OpenID Connect
 
 The following settings and account review process apply with `IAM_NATIVE=0`

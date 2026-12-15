@@ -30,6 +30,8 @@ operators. IAM mode ignores both administrative groups and `OIDC_SCOPES`.
 | Variable                 | Default                 | Description                                                                                                         |
 | ------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `IAM_NATIVE`             | `0`                     | `1` selects IAM passkeys. `0` keeps direct OpenID Connect.                                                          |
+| `IAM_ORIGIN`             | unset                   | Exact IAM HTTPS origin for the [isolated ZITADEL pilot](identity-and-access.md#isolated-zitadel-pilot) only.        |
+| `IAM_ZITADEL_TOKEN`      | unset                   | Dedicated read-only Helpdesk credential for IAM status in that pilot. Keep private.                                 |
 | `DIRECTORY`              | `oidc`                  | Where roles come from: `keycloak` (Admin API), `oidc` (one verified group claim) or `local` (reviewed assignments). |
 | `GROUP_REQUESTERS`       | `/helpdesk/employees`   | Members (and members of subgroups) may send requests. `-` turns the role off.                                       |
 | `GROUP_OPERATORS`        | `/helpdesk/operators`   | Operators work on tickets.                                                                                          |

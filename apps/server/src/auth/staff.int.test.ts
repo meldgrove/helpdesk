@@ -11,6 +11,7 @@ import { getDb } from "../db/client";
 import { accounts, auditLog, sessions, tickets, users } from "../db/schema";
 import { createUser, request, resetDatabase } from "../test/helpers";
 import { resetAuthForTests } from "./auth";
+import { confirmNative } from "./native-sign-in";
 
 // Run the actual Better Auth callback with a local, signed provider. Its
 // answers are deliberately independent of the administrator's contact email.
@@ -655,5 +656,104 @@ describe("staff sign-in and provider migration", () => {
       expect(await switchAccess(identity)).toBeNull();
       expect(await getDb().$count(auditLog, eq(auditLog.action, "staff.iam_revoked"))).toBe(1);
     });
+  });
+
+  it("binds the ZITADEL pilot to IAM's decision on sign-in and renewal", async ({ onTestFinished }) => {
+    const provider = "https://login.localhost:8443";
+    const origin = "https://iam.localhost:8443";
+    const token = "b".repeat(64);
+    vi.stubEnv("IAM_NATIVE", "1");
+    vi.stubEnv("IAM_ORIGIN", origin);
+    vi.stubEnv("IAM_ZITADEL_TOKEN", token);
+    vi.stubEnv("APP_URL", "https://helpdesk.localhost:8443");
+    vi.stubEnv("GROUP_REQUESTERS", "requesters");
+    vi.stubEnv("GROUP_OPERATORS", "operators");
+    configure(provider);
+    const policy = { ...groupPolicy(), issuer: provider, native: true };
+    const { revision } = await apply({
+      policy,
+      assignments: [
+        { email, subject, role: "superadmin" },
+        { email: "member@example.invalid", subject: "member" },
+      ],
+    });
+    const db = getDb();
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: provider, sub: subject, sid: "browser", auth_time: now, iat: now, exp: now + 60 };
+    const signIn = (extra = {}) =>
+      db.transaction((tx) => confirmNative(tx, revision, { ...claims, ...extra }));
+    const answer = {
+      issuer: provider,
+      client_id: "helpdesk",
+      sub: subject,
+      active: true,
+      protected: true,
+      groups: [],
+      revision: "approved",
+    };
+    const read = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(answer));
+    onTestFinished(() => read.mockRestore());
+    const admin = await signIn();
+    expect(admin?.role).toBe("superadmin");
+    const [url, options] = read.mock.calls[0]!;
+    expect(url).toBe(origin + "/pilot/status");
+    expect(options).toMatchObject({
+      method: "POST",
+      redirect: "error",
+      cache: "no-store",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    });
+    expect(JSON.parse(String(options?.body))).toEqual({
+      issuer: provider,
+      client_id: "helpdesk",
+      sub: subject,
+      sid: "browser",
+    });
+    for (const invalid of [
+      { active: false },
+      { issuer: "https://other.invalid" },
+      { client_id: "other" },
+      { sub: "member" },
+      { protected: undefined },
+      { protected: false },
+      { groups: "operators" },
+      { revision: "" },
+    ]) {
+      read.mockResolvedValueOnce(Response.json({ ...answer, ...invalid }));
+      expect(await signIn({ mg_protected: true })).toBeNull();
+    }
+    read.mockResolvedValueOnce(
+      Response.json({ ...answer, sub: "member", protected: false, groups: ["requesters"] }),
+    );
+    const member = await signIn({ sub: "member", groups: ["operators"], mg_rev: "forged" });
+    expect(member).toMatchObject({ role: "requester", native: { mg_rev: "approved" } });
+    await db.update(users).set({ roleCheckedAt: new Date(0) });
+    const identity = { issuer: provider, subject };
+    read.mockRejectedValueOnce(new Error("offline"));
+    expect(await switchAccess(identity)).toBeNull();
+    read.mockResolvedValueOnce(Response.json({ ...answer, revision: "changed" }));
+    expect(await switchAccess(identity)).toBeNull();
+    read.mockResolvedValueOnce(Response.json(answer));
+    expect(await switchAccess(identity)).toBe("superadmin");
+    expect(JSON.parse(String(read.mock.lastCall?.[1]?.body))).toEqual({
+      issuer: provider,
+      client_id: "helpdesk",
+      sub: subject,
+    });
+    vi.stubEnv("IAM_ORIGIN", "");
+    vi.stubEnv("IAM_ZITADEL_TOKEN", "");
+    configure(provider);
+    expect(await switchAccess(identity)).toBeNull();
+    await staff(
+      ["plan"],
+      {
+        policy,
+        assignments: [
+          { userId: admin!.userId, subject, role: "superadmin" },
+          { userId: member!.userId, subject: "member" },
+        ],
+      },
+      1,
+    );
   });
 });
