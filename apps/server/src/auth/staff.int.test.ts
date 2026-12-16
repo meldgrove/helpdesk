@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { expiredSwitchGroups, switchAccess, switchIdentity } from "../switch-access";
 import { createApp } from "../http/app";
 import { runCli } from "../cli/main";
-import { resetConfigForTests } from "../config";
+import { config, resetConfigForTests } from "../config";
 import { getDb } from "../db/client";
 import { accounts, auditLog, sessions, tickets, users } from "../db/schema";
 import { createUser, request, resetDatabase } from "../test/helpers";
@@ -98,6 +98,7 @@ const server = createServer((req, res) => {
 });
 const start = () =>
   request("POST", "/api/auth/sign-in/social", {
+    headers: { origin: config().APP_URL },
     body: { provider: "oidc", callbackURL: "/", errorCallbackURL: "/sign-in", disableRedirect: true },
   });
 const cookies = (headers: Headers) =>
@@ -113,14 +114,34 @@ async function pending() {
   const params = url.searchParams;
   expect(params.get("code_challenge_method")).toBe("S256");
   expect(params.get("nonce")).toBeTruthy();
+  if (config().IAM_BUNDLED) expect(params.get("scope")).toBe("openid profile email");
   const path =
     "/api/auth/callback/oidc?" + new URLSearchParams({ state: params.get("state")!, code: "fixture" });
   return async () => {
     nonce = params.get("nonce")!;
-    const callback = await request("GET", path, { headers: { cookie: cookies(result.headers) } });
+    const callback = await request("GET", path, {
+      headers: { origin: config().APP_URL, cookie: cookies(result.headers) },
+    });
     return cookies(callback.headers);
   };
 }
+const logout = (fields: Record<string, unknown>, typ = "logout+jwt") => {
+  const iat = Math.floor(Date.now() / 1000);
+  const payload = {
+    iss: issuer,
+    aud: "helpdesk",
+    iat,
+    exp: iat + 120,
+    jti: "event-1",
+    sub: subject,
+    events: { "http://schemas.openid.net/event/backchannel-logout": {} },
+    ...fields,
+  };
+  const data = encode({ alg: "RS256", typ, kid: "fixture" }) + "." + encode(payload);
+  const signature = sign("RSA-SHA256", Buffer.from(data), privateKey);
+  const body = new URLSearchParams({ logout_token: data + "." + signature.toString("base64url") });
+  return createApp().request("/api/auth/backchannel-logout", { method: "POST", body });
+};
 const login = async () => me(await (await pending())());
 async function staff(args: string[], input?: unknown, status = 0) {
   let out = "",
@@ -608,24 +629,6 @@ describe("staff sign-in and provider migration", () => {
     });
 
     it("verifies signed logout, limits browser sign-out by sid and invalidates all access on sub-only events", async () => {
-      const app = createApp();
-      const logout = (fields: Record<string, unknown>, typ = "logout+jwt") => {
-        const iat = Math.floor(Date.now() / 1000);
-        const payload = {
-          iss: issuer,
-          aud: "helpdesk",
-          iat,
-          exp: iat + 120,
-          jti: "event-1",
-          sub: subject,
-          events: { "http://schemas.openid.net/event/backchannel-logout": {} },
-          ...fields,
-        };
-        const data = encode({ alg: "RS256", typ, kid: "fixture" }) + "." + encode(payload);
-        const signature = sign("RSA-SHA256", Buffer.from(data), privateKey);
-        const body = new URLSearchParams({ logout_token: data + "." + signature.toString("base64url") });
-        return app.request("/api/auth/backchannel-logout", { method: "POST", body });
-      };
       const a = await (await pending())();
       overrides.sid = "browser-2";
       const b = await (await pending())();
@@ -755,5 +758,203 @@ describe("staff sign-in and provider migration", () => {
       },
       1,
     );
+  });
+
+  describe("bundled ZITADEL", () => {
+    const provider = "https://login.example.org";
+    const origin = "https://iam.example.org";
+    const app = "https://helpdesk.example.org";
+    const token = "b".repeat(64);
+    const admin = { email, subject: "123", role: "superadmin" };
+    const mapping = () => ({
+      policy: { ...groupPolicy(), issuer: provider, native: true },
+      assignments: [admin],
+    });
+    beforeEach(({ onTestFinished }) => {
+      vi.stubEnv("IAM_BUNDLED", "1");
+      vi.stubEnv("IAM_NATIVE", "1");
+      vi.stubEnv("IAM_ORIGIN", origin);
+      vi.stubEnv("IAM_ZITADEL_TOKEN", token);
+      vi.stubEnv("APP_URL", app);
+      vi.stubEnv("GROUP_REQUESTERS", "requesters");
+      vi.stubEnv("GROUP_OPERATORS", "operators");
+      configure(provider);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+        resetAuthForTests();
+        resetConfigForTests();
+      });
+    });
+    it("pins the client and three reviewed origins from first setup", async () => {
+      await staff(["plan"], { ...mapping(), assignments: [{ ...admin, subject: "invalid" }] }, 1);
+      const legacy = await createUser("superadmin");
+      await staff(
+        ["plan"],
+        { ...mapping(), assignments: [{ userId: legacy.id, subject: admin.subject, role: admin.role }] },
+        1,
+      );
+      await resetDatabase();
+      const { review } = await staff(["plan"], mapping());
+      vi.stubEnv("IAM_ORIGIN", "https://other.example.org");
+      configure(provider);
+      await staff(["apply", "--review", review], mapping(), 1);
+      vi.stubEnv("IAM_ORIGIN", origin);
+      configure(provider);
+      await apply(mapping());
+      const [person] = await getDb().select().from(users);
+      const update = {
+        policy: mapping().policy,
+        assignments: [{ userId: person!.id, subject: admin.subject, role: admin.role }],
+      };
+      await staff(["plan"], update);
+      for (const field of ["IAM_ORIGIN", "APP_URL", "OIDC_CLIENT_ID", "OIDC_ISSUER"]) {
+        const previous = process.env[field]!;
+        vi.stubEnv(field, "https://other.example.org");
+        resetConfigForTests();
+        expect(await staff(["status"])).toMatchObject({ configured: false });
+        await staff(
+          ["plan"],
+          {
+            ...update,
+            policy: { ...update.policy, issuer: config().OIDC_ISSUER, clientId: config().OIDC_CLIENT_ID },
+          },
+          1,
+        );
+        vi.stubEnv(field, previous);
+      }
+      vi.stubEnv("IAM_BUNDLED", "0");
+      vi.stubEnv("IAM_ORIGIN", "");
+      vi.stubEnv("IAM_ZITADEL_TOKEN", "");
+      configure(provider);
+      await staff(["plan"], update, 1);
+      expect(await staff(["status"])).toMatchObject({ configured: false });
+    });
+
+    it("requires a live IAM decision before session creation, renewal and app switching", async ({
+      onTestFinished,
+    }) => {
+      await apply(mapping());
+      const db = getDb();
+      const now = Math.floor(Date.now() / 1000);
+      const answer = {
+        issuer: provider,
+        client_id: "helpdesk",
+        active: true,
+        protected: true,
+        groups: [],
+        revision: "123:2",
+        sub: admin.subject,
+      };
+      let status: Record<string, unknown> | null = answer;
+      // Keep discovery, signed tokens and JWKS on the same local test provider.
+      const local = issuer;
+      issuer = provider;
+      const fetchLocal = globalThis.fetch;
+      const requests: RequestInit[] = [];
+      const read = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.startsWith(provider + "/")) return fetchLocal(local + url.slice(provider.length), init);
+        if (url !== origin + "/api/v1/bundled/status" || !init) throw new Error("Unexpected request");
+        requests.push(init);
+        if (status === null) throw new Error("offline");
+        return Response.json(status);
+      });
+      onTestFinished(() => {
+        issuer = local;
+        read.mockRestore();
+      });
+      overrides = {
+        sub: admin.subject,
+        sid: "456",
+        auth_time: now - 120,
+        mg_rev: "forged",
+        mg_protected: true,
+        groups: ["operators"],
+      };
+      const valid = overrides;
+      for (const invalid of [
+        { sid: undefined },
+        { sid: "invalid" },
+        { sub: "invalid" },
+        { auth_time: now - 43200 },
+      ]) {
+        overrides = { ...valid, ...invalid };
+        expect((await login()).status).toBe(401);
+      }
+      overrides = valid;
+      badSignature = true;
+      expect((await login()).status).toBe(401);
+      badSignature = false;
+      expect(requests).toHaveLength(0);
+      for (const invalid of [
+        { issuer: "other" },
+        { client_id: "other" },
+        { sub: "321" },
+        { protected: undefined },
+        { protected: false },
+        { groups: "operator" },
+        { revision: "2" },
+      ]) {
+        status = { ...answer, ...invalid };
+        expect((await login()).status).toBe(401);
+      }
+      status = { active: false };
+      expect((await login()).status).toBe(401);
+      status = null;
+      expect((await login()).status).toBe(401);
+      expect(await db.$count(sessions)).toBe(0);
+      status = answer;
+      const first = await (await pending())();
+      expect((await me(first)).body.role).toBe("superadmin");
+      const [person] = await db.select().from(users);
+      expect(person).toMatchObject({ nativeGroups: [], nativeRevision: answer.revision });
+      expect(requests.at(-1)).toMatchObject({
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        headers: { authorization: "Bearer " + token },
+      });
+      expect(JSON.parse(String(requests.at(-1)?.body))).toEqual({
+        issuer: provider,
+        client_id: "helpdesk",
+        sub: admin.subject,
+        sid: "456",
+      });
+      const [session] = await db.select().from(sessions);
+      expect(session?.expiresAt.getTime()).toBe((now - 120 + 43200) * 1000);
+      expect(session!.nativeValidUntil!.getTime()).toBeLessThanOrEqual(Date.now() + 120000);
+      overrides = { ...valid, sid: "789" };
+      const second = await (await pending())();
+      const event = { iss: provider, sub: admin.subject, sid: "456", exp: now + 3600 };
+      for (const invalid of [
+        { sid: undefined },
+        { sub: "name" },
+        { nonce: "n" },
+        { aud: "other" },
+        { events: { "http://schemas.openid.net/event/backchannel-logout": { a: 1 } } },
+        { iat: now - 301 },
+      ])
+        expect((await logout({ ...event, ...invalid }, "JWT")).status).toBe(400);
+      expect((await logout(event, "invalid")).status).toBe(400);
+      expect((await logout(event, "JWT")).status).toBe(200);
+      expect((await logout(event, "JWT")).status).toBe(200);
+      expect((await me(first)).status).toBe(401);
+      expect((await me(second)).status).toBe(200);
+      await db.update(sessions).set({ nativeValidUntil: new Date(1) });
+      status = null;
+      expect((await me(second)).status).toBe(401);
+      expect(JSON.parse(String(requests.at(-1)?.body)).sid).toBe("789");
+      status = { ...answer, revision: "123:3" };
+      expect((await me(second)).status).toBe(401);
+      await db.update(users).set({ roleCheckedAt: new Date(1) });
+      expect(await switchAccess({ issuer: provider, subject: admin.subject })).toBeNull();
+      expect(JSON.parse(String(requests.at(-1)?.body))).toEqual({
+        issuer: provider,
+        client_id: "helpdesk",
+        sub: admin.subject,
+      });
+      expect((await login()).body.role).toBe("superadmin");
+      expect((await me(second)).status).toBe(401);
+    });
   });
 });

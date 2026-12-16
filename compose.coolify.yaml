@@ -23,6 +23,13 @@ x-app-environment: &app-environment
   OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER}
   OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID}
   OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET}
+  IAM_NATIVE: ${IAM_NATIVE:-0}
+  IAM_BUNDLED: ${IAM_BUNDLED:-0}
+  IAM_ORIGIN: ${IAM_ORIGIN:-}
+  IAM_ZITADEL_TOKEN: ${IAM_ZITADEL_TOKEN:-}
+  DIRECTORY: ${DIRECTORY:-oidc}
+  GROUP_REQUESTERS: ${GROUP_REQUESTERS:-}
+  GROUP_OPERATORS: ${GROUP_OPERATORS:-}
   # The reverse proxy in front of the app sets X-Forwarded-For.
   TRUST_PROXY: ${TRUST_PROXY:-true}
   # The update button of superadmins asks the `updater` service; an empty
@@ -131,7 +138,7 @@ services:
       APP_NAME: helpdesk
       APP_IMAGE: *image
       # Settings a restore needs that are not in the backup (names only).
-      APP_SECRETS: ENCRYPTION_KEY
+      APP_SECRETS: ENCRYPTION_KEY,OIDC_CLIENT_SECRET,IAM_ZITADEL_TOKEN
     volumes:
       - attachments:/data/attachments:ro
 

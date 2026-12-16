@@ -33,6 +33,19 @@ const group = (fallback: string) =>
 const EXAMPLE_SECRET = "change-me-to-a-long-random-value";
 const DEFAULT_UPDATER_URL = "http://updater:8080";
 
+// Exact DNS origins only. Check the original spelling too, as z.url() trims input.
+function bundledOrigin(value: string | undefined) {
+  const url = URL.parse(value ?? "");
+  return (
+    !!url &&
+    url.protocol === "https:" &&
+    !url.port &&
+    url.origin === value &&
+    z.regexes.domain.test(url.hostname) &&
+    !url.hostname.endsWith(".localhost")
+  );
+}
+
 const schema = z
   .object({
     NODE_ENV: withDefault(z.enum(["development", "test", "production"]), "development"),
@@ -75,6 +88,7 @@ const schema = z
     /** Where uploaded files are stored. Keep it on a volume and in backups. */
     ATTACHMENTS_DIR: withDefault(z.string(), ".data/attachments"),
     /** Sign-in with an OpenID Connect provider (Keycloak, Microsoft Entra ID, Authentik, …). */
+    IAM_BUNDLED: withDefault(z.enum(["0", "1"]), "0").transform((value) => value === "1"),
     IAM_NATIVE: withDefault(z.enum(["0", "1"]), "0").transform((value) => value === "1"),
     IAM_ORIGIN: optional(z.string().min(1)),
     IAM_ZITADEL_TOKEN: optional(z.string().regex(/^[a-f0-9]{64}$/)),
@@ -139,7 +153,24 @@ const schema = z
     if (key.length !== 32) {
       ctx.addIssue({ code: "custom", path: ["ENCRYPTION_KEY"], message: "Must be 32 bytes, base64-encoded" });
     }
-    if (value.IAM_ORIGIN || value.IAM_ZITADEL_TOKEN) {
+    if (value.IAM_BUNDLED) {
+      const fields = ["APP_URL", "OIDC_ISSUER", "IAM_ORIGIN"] as const;
+      if (
+        !value.IAM_NATIVE ||
+        !value.IAM_ZITADEL_TOKEN ||
+        value.IAM_ZITADEL_TOKEN === value.OIDC_CLIENT_SECRET ||
+        !value.OIDC_CLIENT_ID.trim() ||
+        !value.OIDC_CLIENT_SECRET.trim() ||
+        fields.some((key) => value[key] !== process.env[key] || !bundledOrigin(value[key])) ||
+        new Set(fields.map((key) => value[key])).size !== fields.length
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["IAM_BUNDLED"],
+          message:
+            "Set IAM_NATIVE=1, a dedicated IAM_ZITADEL_TOKEN and three distinct HTTPS origins for APP_URL, OIDC_ISSUER and IAM_ORIGIN",
+        });
+    } else if (value.IAM_ORIGIN || value.IAM_ZITADEL_TOKEN) {
       const port = URL.parse(value.OIDC_ISSUER)?.port;
       const suffix = port ? ":" + port : "";
       if (

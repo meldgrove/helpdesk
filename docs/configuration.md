@@ -20,18 +20,20 @@ the IAM connection for ticket requests, the form and the categories are set up i
 
 ## Sign-in and roles
 
-Select one sign-in mode for web and worker. Existing installations use direct
-OpenID Connect. On a fresh installation, [IAM passkeys](identity-and-access.md#iam-passkeys)
-use a dedicated IAM login origin and the fixed scopes `openid profile email groups`.
-In this mode set `DIRECTORY=oidc`, keep the `groups` claim, leave both
+Keep the same sign-in mode for web, worker and operator commands.
+Existing installations stay with their provider. On a fresh installation,
+[IAM passkeys](identity-and-access.md#iam-passkeys) request
+`openid profile email groups` with the IAM issuer or `openid profile email`
+with ZITADEL. In both cases set `DIRECTORY=oidc`, keep the `groups` claim, leave both
 `KEYCLOAK_*` values unset and use exact group names for requesters and
 operators. IAM mode ignores both administrative groups and `OIDC_SCOPES`.
 
 | Variable                 | Default                 | Description                                                                                                         |
 | ------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `IAM_NATIVE`             | `0`                     | `1` selects IAM passkeys. `0` keeps direct OpenID Connect.                                                          |
-| `IAM_ORIGIN`             | unset                   | Exact IAM HTTPS origin for the [isolated ZITADEL pilot](identity-and-access.md#isolated-zitadel-pilot) only.        |
-| `IAM_ZITADEL_TOKEN`      | unset                   | Dedicated read-only Helpdesk credential for IAM status in that pilot. Keep private.                                 |
+| `IAM_BUNDLED`            | `0`                     | Enable [bundled ZITADEL](identity-and-access.md#bundled-zitadel) on a fresh installation.                           |
+| `IAM_ORIGIN`             | unset                   | Exact IAM HTTPS origin for bundled ZITADEL or the isolated local pilot.                                             |
+| `IAM_ZITADEL_TOKEN`      | unset                   | Dedicated 32-byte hex secret for IAM status checks. Keep private.                                                   |
 | `DIRECTORY`              | `oidc`                  | Where roles come from: `keycloak` (Admin API), `oidc` (one verified group claim) or `local` (reviewed assignments). |
 | `GROUP_REQUESTERS`       | `/helpdesk/employees`   | Members (and members of subgroups) may send requests. `-` turns the role off.                                       |
 | `GROUP_OPERATORS`        | `/helpdesk/operators`   | Operators work on tickets.                                                                                          |

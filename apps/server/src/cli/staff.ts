@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { roleSchema } from "@helpdesk/shared/roles";
-import { configured, directoryFingerprint } from "../auth/policy";
+import { configured, directoryFingerprint, sameBundle } from "../auth/policy";
+import { zitadelId } from "../auth/native";
 import { config } from "../config";
 import { operator } from "../auth/principal";
 import { audit } from "../core/audit";
@@ -80,9 +81,12 @@ async function review(
   people: Awaited<ReturnType<typeof roster>>,
   current: typeof staffRevisions.$inferSelect | undefined,
 ) {
-  const policy = {
+  const { IAM_BUNDLED, IAM_ORIGIN, APP_URL } = config();
+  const policy: StaffPolicy = {
     ...input.policy,
-    pilotOrigin: config().IAM_ORIGIN,
+    ...(IAM_BUNDLED
+      ? { bundled: { iamOrigin: IAM_ORIGIN!, appOrigin: APP_URL } }
+      : { pilotOrigin: IAM_ORIGIN }),
     directory: input.policy.mode !== "local" ? directoryFingerprint() : null,
   };
   if (!configured(policy)) throw refused("Check the configured provider, client and group rules.");
@@ -110,6 +114,8 @@ async function review(
     throw refused("Unknown or duplicate unassigned user.");
   const subjects = new Map<string, string | null>();
   for (const entry of input.assignments) {
+    if (IAM_BUNDLED && !zitadelId.safeParse(entry.subject).success)
+      throw refused("Bundled IAM requires numeric ZITADEL subjects.");
     if (config().IAM_NATIVE && entry.role && entry.role !== "admin" && entry.role !== "superadmin")
       throw refused("Assign ordinary roles through the approved IAM groups.");
     if (!config().IAM_NATIVE && (policy.mode === "local") !== (entry.role !== undefined))
@@ -238,6 +244,8 @@ export async function staffCommand(args: string[], io: CliIo) {
           linked: current?.links.some((link) => link.userId === person.id) ?? false,
         })),
       };
+    if (current && !sameBundle(current.policy))
+      throw refused("Bundled IAM requires a fresh installation. Keep the approved origins and client.");
     let revision: string;
     if (command === "rollback") {
       if (!current?.previousId || current.id !== value) throw refused("No matching policy to restore.");

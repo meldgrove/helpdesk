@@ -421,6 +421,8 @@ While `BACKUP_URL` is empty, it idles.
 
 Keep `ENCRYPTION_KEY` apart from the backups: a restore needs it, the backups
 do not hold it, and Backup shows the name on the source page.
+Keep `OIDC_CLIENT_SECRET` and, with bundled ZITADEL, `IAM_ZITADEL_TOKEN`
+separately as well. Restore the same client ID and approved origins.
 
 With [automatic updates](#automatic-updates), run the updater's host setup
 again once the app's folder has updater 0.2.2 or later (`git pull`): its

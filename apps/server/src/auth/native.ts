@@ -16,6 +16,7 @@ import {
 export const nativeSessionSeconds = 12 * 60 * 60;
 export const freshSeconds = 5 * 60;
 
+export const zitadelId = z.string().regex(/^\d{1,32}$/);
 const opaque = z.string().min(1).max(1024);
 const groups = z.array(z.string()).transform((values) => [...new Set(values)].sort());
 const identity = z.object({
@@ -34,7 +35,11 @@ const status = z.object({
   revision: opaque,
 });
 
-const pilotStatus = status.extend({ issuer: opaque, client_id: opaque, protected: z.boolean() }).strict();
+const zitadelStatus = status.extend({ issuer: opaque, client_id: opaque, protected: z.boolean() }).strict();
+const bundledStatus = zitadelStatus.extend({
+  sub: zitadelId,
+  revision: z.string().regex(/^\d{1,32}:\d{1,32}$/),
+});
 
 export function nativeIdentity(claims: Record<string, unknown>, fresh: boolean) {
   const result = identity.safeParse(claims);
@@ -66,11 +71,19 @@ export async function verifyNative(
   expected: { mg_rev: string; groups: string[] } | undefined,
   privileged: boolean,
 ) {
-  const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, IAM_ZITADEL_TOKEN, IAM_ORIGIN } = config();
+  const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, IAM_ZITADEL_TOKEN, IAM_ORIGIN, IAM_BUNDLED } =
+    config();
+  if (
+    IAM_BUNDLED &&
+    (!zitadelId.safeParse(sub).success || (sid !== undefined && !zitadelId.safeParse(sid).success))
+  )
+    return null;
   if (!IAM_ZITADEL_TOKEN && !expected) return null;
   const checkedAt = new Date();
   const body = { client_id: OIDC_CLIENT_ID, sub, sid };
-  const url = IAM_ZITADEL_TOKEN ? IAM_ORIGIN + "/pilot/status" : OIDC_ISSUER + "/native/status";
+  const url = IAM_ZITADEL_TOKEN
+    ? IAM_ORIGIN + (IAM_BUNDLED ? "/api/v1/bundled/status" : "/pilot/status")
+    : OIDC_ISSUER + "/native/status";
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -89,7 +102,7 @@ export async function verifyNative(
     const data: unknown = await response.json();
     let current: z.infer<typeof status>;
     if (IAM_ZITADEL_TOKEN) {
-      const bound = pilotStatus.parse(data);
+      const bound = (IAM_BUNDLED ? bundledStatus : zitadelStatus).parse(data);
       if (bound.issuer !== OIDC_ISSUER || bound.client_id !== OIDC_CLIENT_ID) return null;
       current = bound;
     } else current = status.parse(data);
