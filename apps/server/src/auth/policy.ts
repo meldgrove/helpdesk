@@ -13,6 +13,20 @@ export function directoryFingerprint() {
     .digest("hex");
 }
 
+// Group changes can be reviewed again. The bundled provider and client
+// remain fixed across every review, rollback and running process.
+export function sameBundle(policy: StaffPolicy) {
+  const settings = config();
+  if (!settings.IAM_BUNDLED) return !policy.bundled;
+  return (
+    !!policy.bundled &&
+    policy.bundled.iamOrigin === settings.IAM_ORIGIN &&
+    policy.bundled.appOrigin === settings.APP_URL &&
+    policy.issuer === settings.OIDC_ISSUER &&
+    policy.clientId === settings.OIDC_CLIENT_ID
+  );
+}
+
 export function configured(policy: StaffPolicy) {
   const settings = config();
   if (
@@ -22,7 +36,8 @@ export function configured(policy: StaffPolicy) {
     return false;
   return (
     Boolean(policy.native) === settings.IAM_NATIVE &&
-    policy.pilotOrigin === settings.IAM_ORIGIN &&
+    sameBundle(policy) &&
+    policy.pilotOrigin === (settings.IAM_BUNDLED ? undefined : settings.IAM_ORIGIN) &&
     (!policy.native ||
       (policy.mode === "oidc" && policy.source === "id_token" && policy.maxAgeSeconds <= 600)) &&
     settings.OIDC_ISSUER === policy.issuer &&

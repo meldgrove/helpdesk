@@ -1,8 +1,8 @@
 # Identity and access
 
 Choose one sign-in provider per installation. New setups can use
-[IAM passkeys](#iam-passkeys). Existing installations continue to use
-[direct OpenID Connect](#direct-openid-connect). Both identify a person
+[IAM passkeys](#iam-passkeys). Existing installations keep their provider,
+including [direct OpenID Connect](#direct-openid-connect). All modes identify a person
 by the issuer and exact subject. Email never links accounts.
 
 ## Roles
@@ -109,9 +109,43 @@ Meldgrove apps. Other devices stay signed in. Signed logout messages can
 also revoke every session for one person after a reduction in access.
 Session revocation leaves the reviewed subject and ticket history in place.
 
+### Bundled ZITADEL
+
+On a fresh installation, ZITADEL can handle passkey sign-in while IAM
+controls Helpdesk access. Register Helpdesk as a confidential web client
+in ZITADEL with the same three addresses above, authorization code flow,
+S256 PKCE, `client_secret_post`, RS256 and user information in the ID token.
+Helpdesk requests `openid profile email`. Register the client in IAM
+with a dedicated token (`openssl rand -hex 32`). Keep it separate from
+the OIDC client secret.
+
+Use the IAM passkey settings above with the ZITADEL issuer, client ID
+and secret. Keep `IAM_NATIVE=1`, `DIRECTORY=oidc` and the approved group
+names. Add these settings to the web, worker and CLI environments.
+
+```dotenv
+IAM_BUNDLED=1
+IAM_ORIGIN=https://iam.example.org
+IAM_ZITADEL_TOKEN=<64 lowercase hex characters>
+```
+
+Use three distinct HTTPS DNS names for Helpdesk, ZITADEL and IAM without
+a port, path or trailing slash. Use the native mapping above with the
+ZITADEL issuer, client ID and numeric subjects. Include ordinary users
+without a role if their ID tokens lack a name or email. The staff command
+pins the three origins and client. A mismatch blocks access and policy
+changes. Existing installations cannot switch to or from the bundle.
+
+IAM verifies each browser's passkey session at `/api/v1/bundled/status`.
+Only that response supplies groups, the access revision and recovery
+protection. Privileged roles still require a reviewed local assignment.
+The same 12-hour limit and 60–600 second check interval apply. Signed
+back-channel logout requires the browser session ID. Permission changes
+also affect app switching and queued notifications at the next check.
+
 ### Isolated ZITADEL pilot
 
-Only use a new disposable database and the local pilot. Keep `IAM_NATIVE=1`
+Use a new disposable database. Leave `IAM_BUNDLED` off. Keep `IAM_NATIVE=1`
 and `DIRECTORY=oidc`. Set `APP_URL=https://helpdesk.localhost:PORT`,
 `OIDC_ISSUER=https://login.localhost:PORT` and
 `IAM_ORIGIN=https://iam.localhost:PORT` with the same HTTPS port. Set

@@ -53,6 +53,7 @@ export type StaffPolicy = {
   mode: "local" | "keycloak" | "oidc";
   native?: true;
   pilotOrigin?: string;
+  bundled?: { iamOrigin: string; appOrigin: string };
   source?: "id_token" | "userinfo";
   maxAgeSeconds: number;
   directory: string | null;
