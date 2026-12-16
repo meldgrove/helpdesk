@@ -925,7 +925,13 @@ describe("staff sign-in and provider migration", () => {
       expect(session!.nativeValidUntil!.getTime()).toBeLessThanOrEqual(Date.now() + 120000);
       overrides = { ...valid, sid: "789" };
       const second = await (await pending())();
-      const event = { iss: provider, sub: admin.subject, sid: "456", exp: now + 3600 };
+      const event = {
+        iat: Math.floor(Date.now() / 1000) + 3,
+        iss: provider,
+        sub: admin.subject,
+        sid: "456",
+        exp: now + 3600,
+      };
       for (const invalid of [
         { sid: undefined },
         { sub: "name" },
@@ -933,6 +939,7 @@ describe("staff sign-in and provider migration", () => {
         { aud: "other" },
         { events: { "http://schemas.openid.net/event/backchannel-logout": { a: 1 } } },
         { iat: now - 301 },
+        { iat: now + 30 },
       ])
         expect((await logout({ ...event, ...invalid }, "JWT")).status).toBe(400);
       expect((await logout(event, "invalid")).status).toBe(400);
