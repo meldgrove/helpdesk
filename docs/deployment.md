@@ -57,6 +57,10 @@ process. Mount a volume at `/data/attachments`.
 
 ## Guided installation
 
+For [bundled IAM passkeys](identity-and-access.md#bundled-zitadel), use
+[manual setup](#setup) with IAM's private `clients/helpdesk.env` file.
+The guided installer below selects a local directory.
+
 For a fresh Linux installation, use a trusted release checkout that
 contains `meldgrove`. Start in its root folder, writable only by trusted
 operators. Install Docker Engine, Docker Compose 2.24 or newer, Git, curl
@@ -115,7 +119,8 @@ run the commands as root (`sudo -i`).
 
 3. **Register the app at your provider** with the redirect URL
    `<APP_URL>/api/auth/callback/oidc`. With IAM, also register the
-   [logout addresses](identity-and-access.md#iam-passkeys).
+   [logout addresses](identity-and-access.md#iam-passkeys). The bundled IAM
+   installer already registers all three addresses.
 4. **Create `.env`** from `.env.example` (`cp .env.example .env`,
    `chmod 600 .env`) and set production values: `HELPDESK_VERSION` (the
    newest release, such as `0.1.0`), `APP_URL`, `DATABASE_URL`, new secrets

@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type TestContext } from "vitest";
 import { expiredSwitchGroups, switchAccess, switchIdentity } from "../switch-access";
 import { createApp } from "../http/app";
 import { runCli } from "../cli/main";
@@ -830,12 +830,7 @@ describe("staff sign-in and provider migration", () => {
       expect(await staff(["status"])).toMatchObject({ configured: false });
     });
 
-    it("requires a live IAM decision before session creation, renewal and app switching", async ({
-      onTestFinished,
-    }) => {
-      await apply(mapping());
-      const db = getDb();
-      const now = Math.floor(Date.now() / 1000);
+    function bundledLogin(onTestFinished: TestContext["onTestFinished"]) {
       const answer = {
         issuer: provider,
         client_id: "helpdesk",
@@ -863,6 +858,74 @@ describe("staff sign-in and provider migration", () => {
         issuer = local;
         read.mockRestore();
       });
+
+      return {
+        answer,
+        requests,
+        setStatus: (value: typeof status) => {
+          status = value;
+        },
+      };
+    }
+
+    it("uses the full IAM access group revision for requester sign-in and renewal", async ({
+      onTestFinished,
+    }) => {
+      vi.stubEnv("GROUP_REQUESTERS", "helpdesk-requesters");
+      configure(provider);
+      await apply(mapping());
+      const { answer, setStatus } = bundledLogin(onTestFinished);
+      const db = getDb();
+      const sub = "246";
+      const rule = "rule:27:0:" + "b".repeat(32) + ":";
+      const approved = { ...answer, sub, groups: ["helpdesk-requesters"], revision: rule };
+      overrides = {
+        sub,
+        sid: "789",
+        auth_time: Math.floor(Date.now() / 1000),
+        name: "Member",
+        email: "member@example.org",
+        groups: ["operators"],
+      };
+      for (const revision of ["rule:27:0:bad:", rule.slice(0, -1), rule + "extra"]) {
+        setStatus({ ...approved, revision });
+        expect((await login()).status).toBe(401);
+      }
+      setStatus({ ...approved, groups: [] });
+      expect((await login()).status).toBe(401);
+      expect(await db.$count(users)).toBe(1);
+      setStatus(approved);
+      const cookie = await (await pending())();
+      const account = (await me(cookie)).body;
+      expect(account).toMatchObject({ role: "requester", email: "member@example.org" });
+      const identity = { issuer: provider, subject: sub };
+      const expire = async () => {
+        await db.update(sessions).set({ nativeValidUntil: new Date(0) });
+        await db.update(users).set({ roleCheckedAt: new Date(0) });
+      };
+      await expire();
+      expect((await me(cookie)).body.id).toBe(account.id);
+      await expire();
+      expect(await switchAccess(identity)).toBe("user");
+      await expire();
+      setStatus({ ...approved, revision: rule + "7" });
+      expect((await me(cookie)).status).toBe(401);
+      expect(await switchAccess(identity)).toBeNull();
+      expect((await login()).body.id).toBe(account.id);
+      expect((await me(cookie)).status).toBe(401);
+      await expire();
+      setStatus({ active: false });
+      expect(await switchAccess(identity)).toBeNull();
+      expect((await login()).status).toBe(401);
+    });
+
+    it("requires a live IAM decision before session creation, renewal and app switching", async ({
+      onTestFinished,
+    }) => {
+      await apply(mapping());
+      const { answer, requests, setStatus } = bundledLogin(onTestFinished);
+      const db = getDb();
+      const now = Math.floor(Date.now() / 1000);
       overrides = {
         sub: admin.subject,
         sid: "456",
@@ -895,15 +958,15 @@ describe("staff sign-in and provider migration", () => {
         { groups: "operator" },
         { revision: "2" },
       ]) {
-        status = { ...answer, ...invalid };
+        setStatus({ ...answer, ...invalid });
         expect((await login()).status).toBe(401);
       }
-      status = { active: false };
+      setStatus({ active: false });
       expect((await login()).status).toBe(401);
-      status = null;
+      setStatus(null);
       expect((await login()).status).toBe(401);
       expect(await db.$count(sessions)).toBe(0);
-      status = answer;
+      setStatus(answer);
       const first = await (await pending())();
       expect((await me(first)).body.role).toBe("superadmin");
       const [person] = await db.select().from(users);
@@ -948,10 +1011,10 @@ describe("staff sign-in and provider migration", () => {
       expect((await me(first)).status).toBe(401);
       expect((await me(second)).status).toBe(200);
       await db.update(sessions).set({ nativeValidUntil: new Date(1) });
-      status = null;
+      setStatus(null);
       expect((await me(second)).status).toBe(401);
       expect(JSON.parse(String(requests.at(-1)?.body)).sid).toBe("789");
-      status = { ...answer, revision: "123:3" };
+      setStatus({ ...answer, revision: "123:3" });
       expect((await me(second)).status).toBe(401);
       await db.update(users).set({ roleCheckedAt: new Date(1) });
       expect(await switchAccess({ issuer: provider, subject: admin.subject })).toBeNull();
