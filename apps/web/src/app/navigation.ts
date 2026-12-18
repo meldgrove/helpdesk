@@ -10,7 +10,6 @@ export const navMessages = defineMessages({
     work: "Tickets",
     board: "Board",
     tickets: "All tickets",
-    admin: "Administration",
     form: "Request form",
     people: "People",
     integrations: "Integrations",
@@ -22,7 +21,7 @@ export const navMessages = defineMessages({
 export type NavKey = keyof typeof navMessages.en;
 /** `shortcut`: "G then this letter" opens the page (main pages only, each letter once). */
 export type NavItem = { key: NavKey; to: string; role?: Role; shortcut?: string };
-export type NavGroup = { key: NavKey; items: NavItem[]; role: Role };
+export type NavGroup = { key?: NavKey; admin?: boolean; items: NavItem[]; role: Role };
 
 /**
  * The sidebar, as text. Each group and item shows from its role up; the
@@ -44,7 +43,7 @@ export const NAVIGATION: NavGroup[] = [
     items: [{ key: "myRequests", to: "/requests", shortcut: "r" }],
   },
   {
-    key: "admin",
+    admin: true,
     role: "admin",
     items: [
       { key: "form", to: "/admin/form" },
