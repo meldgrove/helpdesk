@@ -4,7 +4,7 @@ For admins and superadmins: the request form, categories, email, Slack,
 Meldgrove IAM, people and updates. Roles come from provider groups or local assignments
 ([Identity and access](identity-and-access.md)).
 
-Open **Administration** from the shield in the header.
+Open **Administration** from the user menu or the shield in the header.
 The sidebar lists the pages available to the signed-in role. **Back to Helpdesk**
 or the close button returns to the previous page with its filters.
 
