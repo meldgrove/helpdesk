@@ -36,7 +36,7 @@ export function AppLayout() {
   const t = useT(navMessages);
   const ts = useT(settingsMessages);
   const router = useRouter();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const { pathname, href } = useRouterState({ select: (state) => state.location });
   const superadmin = useHasRole("superadmin");
   const roleLabel = useRoleLabel();
   const statusLabel = useStatusLabel();
@@ -47,7 +47,8 @@ export function AppLayout() {
   }, [appName]);
 
   const nav: NavGroup[] = NAVIGATION.filter((group) => hasRole(me.role, group.role)).map((group) => ({
-    label: t(group.key),
+    admin: group.admin,
+    label: group.key ? t(group.key) : undefined,
     items: group.items
       .filter((item) => !item.role || hasRole(me.role, item.role))
       .map((item) => ({ label: t(item.key), href: item.to, shortcut: item.shortcut })),
@@ -100,9 +101,9 @@ export function AppLayout() {
         applications={applications}
         app={{ name: DEFAULT_APP_NAME, icon: appIcons.helpdesk }}
         nav={nav}
-        pathname={pathname}
+        pathname={href}
         link={AppLink}
-        navigate={(href) => void router.navigate({ to: href })}
+        navigate={(href) => void router.navigate({ href })}
         user={{ name: me.name || me.email, email: me.email, detail: roleLabel(me.role), image: me.image }}
         theme={theme}
         onThemeChange={setTheme}
