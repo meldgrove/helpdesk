@@ -111,13 +111,13 @@ Session revocation leaves the reviewed subject and ticket history in place.
 
 ### Bundled ZITADEL
 
-On a fresh installation, ZITADEL can handle passkey sign-in while IAM
-controls Helpdesk access. Register Helpdesk as a confidential web client
-in ZITADEL with the same three addresses above, authorization code flow,
-S256 PKCE, `client_secret_post`, RS256 and user information in the ID token.
-Helpdesk requests `openid profile email`. Register the client in IAM
-with a dedicated token (`openssl rand -hex 32`). Keep it separate from
-the OIDC client secret.
+On a fresh installation, select Helpdesk in the
+[bundled IAM installer](https://github.com/meldgrove/iam/blob/main/docs/bundled.md).
+Transfer only the private `clients/helpdesk.env` file to the Helpdesk
+operator. Use its settings with [manual setup](deployment.md#setup).
+The installer registers the three addresses above and creates a dedicated
+IAM status token. Keep it separate from the OIDC client secret. ZITADEL
+verifies passkeys. Helpdesk requests `openid profile email`.
 
 Use the IAM passkey settings above with the ZITADEL issuer, client ID
 and secret. Keep `IAM_NATIVE=1`, `DIRECTORY=oidc` and the approved group
@@ -142,6 +142,22 @@ protection. Privileged roles still require a reviewed local assignment.
 The same 12-hour limit and 60–600 second check interval apply. Signed
 back-channel logout requires the browser session ID. Permission changes
 also affect app switching and queued notifications at the next check.
+
+#### IAM access groups
+
+On a bundled installation, set `GROUP_REQUESTERS=helpdesk-requesters`
+before reviewing the staff mapping. Keep `GROUP_OPERATORS` separate.
+If the group settings change, review and apply the full mapping again.
+In [IAM access groups](https://github.com/meldgrove/iam/blob/main/docs/access.md#switch-sign-in-one-app-at-a-time),
+select Helpdesk and `helpdesk-requesters`. Under **Applications**, review
+the switch for Helpdesk. It replaces individual approvals for linked
+people. Check who needs the operator role before confirming. IAM access
+groups currently grant only requester access to Helpdesk.
+
+Independent administrators keep their individual approvals. Changed
+approvals require a new sign-in at the next check, even when the group
+name stays the same. The same issuer and subject keep the same account
+and ticket history.
 
 ### Isolated ZITADEL pilot
 

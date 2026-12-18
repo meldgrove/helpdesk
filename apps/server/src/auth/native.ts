@@ -36,9 +36,15 @@ const status = z.object({
 });
 
 const zitadelStatus = status.extend({ issuer: opaque, client_id: opaque, protected: z.boolean() }).strict();
+// Individual approvals and access group rules both identify a grant. Compare
+// the whole revision, including the optional approval after recovery.
+const bundledRevision = z.union([
+  z.string().regex(/^\d{1,32}:\d{1,32}$/),
+  z.string().regex(/^rule:\d{1,32}:\d{1,32}:[a-f0-9]{32}:\d{0,32}$/),
+]);
 const bundledStatus = zitadelStatus.extend({
   sub: zitadelId,
-  revision: z.string().regex(/^\d{1,32}:\d{1,32}$/),
+  revision: bundledRevision,
 });
 
 export function nativeIdentity(claims: Record<string, unknown>, fresh: boolean) {
