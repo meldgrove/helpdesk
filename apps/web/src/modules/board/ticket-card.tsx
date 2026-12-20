@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode, type Ref } from "react";
 import { Link } from "@tanstack/react-router";
-import { CalendarDays, MessageSquare, MoreHorizontal, UserCheck } from "lucide-react";
+import { ListChecks, CalendarDays, MessageSquare, MoreHorizontal, UserCheck } from "lucide-react";
 import type { TicketSummary } from "@helpdesk/shared/api/tickets";
 import { STATUSES, type Status } from "@helpdesk/shared/tickets";
 import { UrgencyBadge } from "@/components/ticket-badges";
@@ -105,7 +105,7 @@ export function TicketCard(props: {
         </div>
         {props.actions ? <CardMenu ticket={ticket} actions={props.actions} /> : null}
       </div>
-      <div className="text-muted-foreground mt-3 flex min-w-0 items-center gap-3 text-xs">
+      <div className="text-muted-foreground mt-3 flex min-w-0 flex-wrap items-center gap-3 text-xs">
         <UrgencyBadge urgency={ticket.urgency} compact />
         {ticket.dueDate ? (
           <span
@@ -120,6 +120,13 @@ export function TicketCard(props: {
             <span className="sr-only">
               {t(overdue ? "dueOverdue" : "due", { date: date.long(ticket.dueDate) })}
             </span>
+          </span>
+        ) : null}
+        {ticket.progress ? (
+          <span title="Checklist" className="inline-flex items-center gap-1">
+            <ListChecks className="size-3.5" aria-hidden />
+            <span className="sr-only">Checklist </span>
+            {ticket.progress.done}/{ticket.progress.total}
           </span>
         ) : null}
         {ticket.messageCount > 0 ? (

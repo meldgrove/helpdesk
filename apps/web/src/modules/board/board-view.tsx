@@ -36,6 +36,7 @@ import { useStatusLabel } from "@/lib/labels";
 import { cn } from "@meldgrove/ui/utils";
 import { useUpdateTicket } from "@/modules/tickets/api";
 import { StatusDot } from "@/modules/tickets/bits";
+import { useCheckBeforeClosing } from "../tickets/checklist";
 import { useMoveTicket } from "./api";
 import { applyMove, columnIds, columnOf, dragOver, dropPosition, type ColumnIds } from "./board-state";
 import { messages } from "./messages";
@@ -111,6 +112,7 @@ function SortableTicket(props: { ticket: TicketSummary; actions: CardActions }) 
 }
 
 function Column(props: {
+  attention: boolean;
   status: Status;
   total: number;
   ids: string[];
@@ -147,7 +149,7 @@ function Column(props: {
             <span className="sr-only">{t("ticketCount", { count: props.total })}</span>
           </span>
         </div>
-        {closed ? (
+        {closed && !props.attention ? (
           <p className="text-muted-foreground text-xs">
             {t("recentOnly", { days: BOARD_CLOSED_DAYS })}{" "}
             <Link
@@ -188,11 +190,20 @@ function Column(props: {
  * touch with a long press, or keyboard, announced to screen readers) or
  * through each card's "…" menu.
  */
-export function BoardView({ board, queryKey }: { board: Board; queryKey: QueryKey }) {
+export function BoardView({
+  board,
+  queryKey,
+  attention,
+}: {
+  board: Board;
+  queryKey: QueryKey;
+  attention: boolean;
+}) {
   const t = useT(messages);
   const statusLabel = useStatusLabel();
   const me = useMe();
   const move = useMoveTicket(queryKey);
+  const closing = useCheckBeforeClosing();
   const update = useUpdateTicket();
   const [dragIds, setDragIds] = useState<ColumnIds | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -222,13 +233,21 @@ export function BoardView({ board, queryKey }: { board: Board; queryKey: QueryKe
 
   const moveTo = (ticket: TicketSummary, status: Status, index: number | "end") => {
     const result = applyMove(board, ticket.id, status, index);
-    if (result) move.mutate({ ticket, status, board: result.board, order: result.order });
+    if (result)
+      closing.check(ticket, status, () =>
+        move.mutate(
+          { ticket, status, board: result.board, order: result.order },
+          {
+            onSuccess: () =>
+              toast.success(t("moved", { number: ticket.number, status: statusLabel(status) })),
+          },
+        ),
+      );
   };
 
   const actions = (ticket: TicketSummary): CardActions => ({
     onMove: (status) => {
       moveTo(ticket, status, "end");
-      toast.success(t("moved", { number: ticket.number, status: statusLabel(status) }));
     },
     onAssignToMe:
       ticket.assignee?.id === me.id
@@ -323,6 +342,7 @@ export function BoardView({ board, queryKey }: { board: Board; queryKey: QueryKe
         <div className="flex items-stretch gap-3 md:items-start">
           {STATUSES.map((status) => (
             <Column
+              attention={attention}
               key={status}
               status={status}
               total={totals[status] ?? 0}
@@ -334,6 +354,7 @@ export function BoardView({ board, queryKey }: { board: Board; queryKey: QueryKe
           ))}
         </div>
       </div>
+      {closing.dialog}
       <DragOverlay>{active ? <TicketCard ticket={active} overlay /> : null}</DragOverlay>
     </DndContext>
   );

@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { VIEWS, searchScopeSchema, type ViewCounts } from "@helpdesk/shared/api/tickets";
+import { api } from "@/lib/api";
+import { localToday } from "./display";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronsUpDown, Search, UserRound, X } from "lucide-react";
 import { URGENCIES, type Urgency } from "@helpdesk/shared/tickets";
@@ -21,7 +24,7 @@ import { useDebounced } from "@/hooks/use-debounced";
 import { useT } from "@/i18n";
 import { useUrgencyLabel } from "@/lib/labels";
 import { cn } from "@meldgrove/ui/utils";
-import { categoriesQuery } from "./api";
+import { categoriesQuery, REFRESH_MS, ticketKeys } from "./api";
 import { hasFilters, type TicketFilters } from "./filters";
 import { messages } from "./messages";
 
@@ -40,6 +43,11 @@ export function FilterBar(props: {
   const t = useT(messages);
   const urgencyLabel = useUrgencyLabel();
   const categories = useQuery(categoriesQuery);
+  const counts = useQuery({
+    queryKey: [...ticketKeys.lists, "views"],
+    queryFn: () => api.get<ViewCounts>("/ticket-views", { today: localToday() }),
+    refetchInterval: REFRESH_MS,
+  });
   const { value, onChange } = props;
   return (
     <div
@@ -47,7 +55,41 @@ export function FilterBar(props: {
       aria-label={t("filters")}
       className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center"
     >
+      <div className="col-span-2 flex w-full flex-wrap gap-1" role="group" aria-label="Ticket views">
+        {VIEWS.map((view) => (
+          <Button
+            key={view}
+            type="button"
+            size="sm"
+            variant={value.view === view ? "default" : "ghost"}
+            aria-pressed={value.view === view}
+            onClick={() => onChange({ view: value.view === view ? undefined : view, assignee: undefined })}
+          >
+            {t(view)}{" "}
+            <span className="text-muted-foreground rounded-sm bg-muted px-1.5 text-xs tabular-nums">
+              {counts.data?.[view] ?? "–"}
+            </span>
+          </Button>
+        ))}
+      </div>
       <SearchBox value={value.q} onChange={(q) => onChange({ q })} />
+      <Select
+        value={value.scope ?? ALL}
+        onValueChange={(next) =>
+          onChange({ scope: next === ALL ? undefined : searchScopeSchema.parse(next) })
+        }
+      >
+        <SelectTrigger aria-label="Search in" className="w-full sm:w-40">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL}>Everywhere</SelectItem>
+          <SelectItem value="ticket">Ticket details</SelectItem>
+          <SelectItem value="answers">Form answers</SelectItem>
+          <SelectItem value="replies">Replies</SelectItem>
+          <SelectItem value="notes">Internal notes</SelectItem>
+        </SelectContent>
+      </Select>
       <Select
         value={value.categoryId ?? ALL}
         onValueChange={(next) => onChange({ categoryId: next === ALL ? undefined : next })}
@@ -68,7 +110,17 @@ export function FilterBar(props: {
           ))}
         </SelectContent>
       </Select>
-      <AssigneeFilter value={value.assignee} onChange={(assignee) => onChange({ assignee })} />
+      <AssigneeFilter
+        value={value.assignee}
+        onChange={(assignee) =>
+          onChange({
+            assignee,
+            ...(assignee && (value.view === "mine" || value.view === "unassigned")
+              ? { view: undefined }
+              : {}),
+          })
+        }
+      />
       <Select
         value={value.urgency ?? ALL}
         onValueChange={(next) => onChange({ urgency: next === ALL ? undefined : (next as Urgency) })}
@@ -96,7 +148,14 @@ export function FilterBar(props: {
           size="sm"
           className="justify-self-start"
           onClick={() =>
-            onChange({ q: undefined, categoryId: undefined, assignee: undefined, urgency: undefined })
+            onChange({
+              view: undefined,
+              scope: undefined,
+              q: undefined,
+              categoryId: undefined,
+              assignee: undefined,
+              urgency: undefined,
+            })
           }
         >
           <X />
@@ -186,7 +245,7 @@ function AssigneeFilter(props: { value: string | undefined; onChange: (value: st
           role="combobox"
           aria-expanded={open}
           aria-label={`${t("assignee")}: ${label}`}
-          className="w-full justify-between font-normal sm:w-48"
+          className="min-w-0 w-full justify-between font-normal sm:w-48"
         >
           <span className="flex min-w-0 items-center gap-2">
             <UserRound className="text-muted-foreground size-4 shrink-0" aria-hidden />

@@ -12,7 +12,7 @@ export const messages = defineMessages({
     email: "Email",
     role: "Role",
     notifications: "Notifications",
-    notifyQuestion: "How do you want to hear about tickets assigned to you and replies from requesters?",
+    notifyQuestion: "How do you want to hear about tickets assigned to you and about replies and mentions?",
     notifyEmail: "Email",
     notifyEmailHint: "To {email}.",
     notifySlack: "Slack direct message",

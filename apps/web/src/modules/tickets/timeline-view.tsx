@@ -1,6 +1,14 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@meldgrove/ui/button";
+import { api, errorMessage } from "@/lib/api";
+import { ticketKeys } from "./api";
+import { toast } from "sonner";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowUpDown,
+  ListChecks,
+  Link2,
+  Unlink,
   CalendarDays,
   CircleDot,
   Lock,
@@ -24,6 +32,9 @@ import { describeEvent, mergeTimeline, personName, type EventWords } from "./tim
 
 const EVENT_ICON: Record<TicketEvent["kind"], LucideIcon> = {
   created: Sparkles,
+  linked: Link2,
+  unlinked: Unlink,
+  checklist_changed: ListChecks,
   status_changed: CircleDot,
   assigned: UserRound,
   urgency_changed: ArrowUpDown,
@@ -36,7 +47,12 @@ const EVENT_ICON: Record<TicketEvent["kind"], LucideIcon> = {
 };
 
 /** Messages and activity of a ticket, oldest first, on one line. */
-export function Timeline(props: { messages: Message[]; events: TicketEvent[] }) {
+export function Timeline(props: {
+  messages: Message[];
+  events: TicketEvent[];
+  unread: string[];
+  number: number;
+}) {
   const t = useT(messages);
   const format = useFormatter();
   const status = useStatusLabel();
@@ -47,7 +63,11 @@ export function Timeline(props: { messages: Message[]; events: TicketEvent[] }) 
     <ol className="before:bg-border relative flex flex-col gap-4 before:absolute before:top-2 before:bottom-2 before:left-4 before:w-px">
       {entries.map((entry) =>
         entry.type === "message" ? (
-          <MessageItem key={entry.id} message={entry.message} />
+          <MessageItem
+            key={entry.id}
+            message={entry.message}
+            unreadOn={props.unread.includes(entry.message.id) ? props.number : undefined}
+          />
         ) : (
           <EventItem
             key={entry.id}
@@ -78,7 +98,27 @@ function EventItem({ event, text }: { event: TicketEvent; text: string }) {
   );
 }
 
-function MessageItem({ message }: { message: Message }) {
+function UnreadMention({ id, number }: { id: string; number: number }) {
+  const client = useQueryClient();
+  const read = useMutation({
+    mutationFn: () => api.post("/mentions/" + id + "/read"),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ticketKeys.detail(number) }),
+        client.invalidateQueries({ queryKey: ticketKeys.boards }),
+        client.invalidateQueries({ queryKey: ticketKeys.lists }),
+      ]);
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+  return (
+    <Button variant="outline" size="sm" disabled={read.isPending} onClick={() => read.mutate()}>
+      Mark mention as read
+    </Button>
+  );
+}
+
+function MessageItem({ message, unreadOn }: { message: Message; unreadOn: number | undefined }) {
   const t = useT(messages);
   const internal = message.visibility === "internal";
   const author = personName(message.author) ?? t("someone");
@@ -118,6 +158,7 @@ function MessageItem({ message }: { message: Message }) {
               {t("requester")}
             </Badge>
           ) : null}
+          {unreadOn ? <UnreadMention id={message.id} number={unreadOn} /> : null}
           <RelativeTime iso={message.createdAt} className="text-muted-foreground text-xs" />
         </header>
         {message.body ? <div className="text-sm break-words whitespace-pre-wrap">{message.body}</div> : null}

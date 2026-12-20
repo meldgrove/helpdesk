@@ -82,7 +82,8 @@ async function send(row: Row, transports: Transports): Promise<Outcome> {
     const active = await currentPolicy(db);
     const [person] = await db.select().from(users).where(eq(users.id, row.recipientUserId));
     const role = roleSchema.safeParse(person?.role).data;
-    const staffOnly = row.kind === "ticket_assigned" || row.kind === "requester_reply";
+    const staffOnly =
+      row.kind === "ticket_assigned" || row.kind === "requester_reply" || row.kind === "note_mention";
     if (
       !active ||
       !person ||

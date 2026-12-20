@@ -7,6 +7,7 @@ import meta from "./meta";
 import people from "./people";
 import requests from "./requests";
 import tickets from "./tickets";
+import templates from "./templates";
 import updates from "./updates";
 
 /** Routers mounted under /api/v1. */
@@ -16,6 +17,7 @@ export const API_MODULES = [
   form,
   requests,
   tickets,
+  templates,
   identity,
   attachments,
   people,

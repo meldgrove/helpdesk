@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import {
   boardQuerySchema,
-  messageCreateSchema,
+  staffMessageSchema,
+  linkChangeSchema,
+  viewDateSchema,
   staffTicketCreateSchema,
   ticketListQuerySchema,
   ticketMoveSchema,
@@ -10,9 +12,16 @@ import {
 import { getDb } from "../db/client";
 import type { AppEnv } from "../http/env";
 import { notFound } from "../http/errors";
-import { jsonBody, numberParam, queryOf, requireStaff } from "../http/middleware";
-import { listTickets, loadBoard, loadTicketDetail } from "../tickets/queries";
-import { addStaffMessage, createByStaff, moveTicket, updateTicket } from "../tickets/service";
+import { idParam, jsonBody, numberParam, queryOf, requireStaff } from "../http/middleware";
+import { viewCounts, listTickets, loadBoard, loadTicketDetail } from "../tickets/queries";
+import {
+  changeLink,
+  readMention,
+  addStaffMessage,
+  createByStaff,
+  moveTicket,
+  updateTicket,
+} from "../tickets/service";
 
 /** Staff work on tickets: the board, the list, a ticket's page. */
 const router = new Hono<AppEnv>();
@@ -33,22 +42,22 @@ router.post("/tickets", async (c) => {
   return c.json(await createByStaff(actor, input), 201);
 });
 
-async function detail(number: number) {
-  const ticket = await loadTicketDetail(getDb(), number);
+async function detail(number: number, viewerId: string) {
+  const ticket = await loadTicketDetail(getDb(), number, viewerId);
   if (!ticket) throw notFound("Ticket not found");
   return ticket;
 }
 
 router.get("/tickets/:number", async (c) => {
-  requireStaff(c);
-  return c.json(await detail(numberParam(c)));
+  const actor = requireStaff(c);
+  return c.json(await detail(numberParam(c), actor.id));
 });
 
 router.patch("/tickets/:number", async (c) => {
   const actor = requireStaff(c);
   const number = numberParam(c);
   await updateTicket(actor, number, await jsonBody(c, ticketPatchSchema));
-  return c.json(await detail(number));
+  return c.json(await detail(number, actor.id));
 });
 
 router.post("/tickets/:number/move", async (c) => {
@@ -60,8 +69,24 @@ router.post("/tickets/:number/move", async (c) => {
 router.post("/tickets/:number/messages", async (c) => {
   const actor = requireStaff(c);
   const number = numberParam(c);
-  await addStaffMessage(actor, number, await jsonBody(c, messageCreateSchema));
-  return c.json(await detail(number), 201);
+  await addStaffMessage(actor, number, await jsonBody(c, staffMessageSchema));
+  return c.json(await detail(number, actor.id), 201);
+});
+
+router.get("/ticket-views", async (c) => {
+  const actor = requireStaff(c);
+  return c.json(await viewCounts(getDb(), actor.id, queryOf(c, viewDateSchema).today));
+});
+router.post("/mentions/:id/read", async (c) => {
+  const actor = requireStaff(c);
+  await readMention(actor, idParam(c));
+  return c.json({ ok: true });
+});
+router.post("/tickets/:number/links", async (c) => {
+  const actor = requireStaff(c);
+  const number = numberParam(c);
+  await changeLink(actor, number, await jsonBody(c, linkChangeSchema));
+  return c.json(await detail(number, actor.id));
 });
 
 export default router;

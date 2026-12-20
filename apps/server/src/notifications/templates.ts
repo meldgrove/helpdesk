@@ -209,3 +209,19 @@ export function testEmail(appName: string, url: string): Rendered {
     footer: appName,
   });
 }
+
+/** Only the ticket link leaves the app. Internal notes stay in Helpdesk. */
+export function noteMention(appName: string, name: string, number: number, url: string, actor: string) {
+  const lead = `${actor} mentioned you in an internal note on ticket #${number}.`;
+  return {
+    email: email({
+      subject: `Mention on ticket #${number}`,
+      greeting: `Hello ${name},`,
+      lines: [lead],
+      linkText: "Open the ticket",
+      url,
+      footer: appName,
+    }),
+    slack: `${slackText(lead)}\n<${url}|Open the ticket>`,
+  };
+}

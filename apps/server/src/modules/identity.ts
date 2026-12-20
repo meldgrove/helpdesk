@@ -52,8 +52,8 @@ router.get("/identity/options", async (c) => {
   }
 });
 
-async function ticketDetail(number: number) {
-  const ticket = await loadTicketDetail(getDb(), number);
+async function ticketDetail(number: number, viewerId: string) {
+  const ticket = await loadTicketDetail(getDb(), number, viewerId);
   if (!ticket) throw notFound("Ticket not found");
   return ticket;
 }
@@ -63,7 +63,7 @@ router.post("/tickets/:number/identity-requests", async (c) => {
   const actor = requireStaff(c);
   const number = numberParam(c);
   const outcome = await sendIdentityRequest(actor, number, await jsonBody(c, identityRequestInputSchema));
-  return c.json(await ticketDetail(number), outcome === "confirmed" ? 201 : 202);
+  return c.json(await ticketDetail(number, actor.id), outcome === "confirmed" ? 201 : 202);
 });
 
 function requestId(c: Context<AppEnv>): string {
@@ -74,17 +74,17 @@ function requestId(c: Context<AppEnv>): string {
 
 /** Send again: a request IAM has not confirmed, with its stored details. */
 router.post("/tickets/:number/identity-requests/:id/send", async (c) => {
-  requireStaff(c);
+  const actor = requireStaff(c);
   const number = numberParam(c);
   const outcome = await resendIdentityRequest(number, requestId(c));
-  return c.json(await ticketDetail(number), outcome === "confirmed" ? 200 : 202);
+  return c.json(await ticketDetail(number, actor.id), outcome === "confirmed" ? 200 : 202);
 });
 
 router.post("/tickets/:number/identity-requests/:id/cancel", async (c) => {
   const actor = requireStaff(c);
   const number = numberParam(c);
   await cancelIdentityRequest(actor, number, requestId(c));
-  return c.json(await ticketDetail(number));
+  return c.json(await ticketDetail(number, actor.id));
 });
 
 export default router;

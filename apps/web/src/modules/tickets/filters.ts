@@ -1,3 +1,4 @@
+import { viewSchema, searchScopeSchema } from "@helpdesk/shared/api/tickets";
 import { z } from "zod";
 import { STATUSES, urgencySchema } from "@helpdesk/shared/tickets";
 
@@ -12,6 +13,8 @@ const optionalText = z
 /** Filters of the board and the list, kept in the address (?q=…&categoryId=…). */
 export const filterSearchSchema = z.object({
   q: optionalText,
+  view: viewSchema.optional().catch(undefined),
+  scope: searchScopeSchema.optional().catch(undefined),
   categoryId: z.uuid().optional().catch(undefined),
   assignee: z
     .union([z.enum(["me", "none"]), z.uuid()])
@@ -37,11 +40,15 @@ export type ListSearch = z.infer<typeof listSearchSchema>;
 
 /** True when any filter narrows the tickets. */
 export const hasFilters = (filters: TicketFilters) =>
-  Boolean(filters.q || filters.categoryId || filters.assignee || filters.urgency);
+  Boolean(
+    filters.view || filters.scope || filters.q || filters.categoryId || filters.assignee || filters.urgency,
+  );
 
 /** Only the filters (drops other search params, e.g. the list's page). */
 export const pickFilters = (search: TicketFilters): TicketFilters => ({
   q: search.q,
+  view: search.view,
+  scope: search.scope,
   categoryId: search.categoryId,
   assignee: search.assignee,
   urgency: search.urgency,

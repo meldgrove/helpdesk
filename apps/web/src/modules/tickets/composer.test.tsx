@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders, stubFetch } from "@/test-utils";
 import { Composer } from "./composer";
 
+vi.mock("@/hooks/use-me", () => ({ useMe: () => ({ id: "staff" }) }));
+
 const detail = { number: 12, messages: [], events: [] };
 
 afterEach(() => {
@@ -60,4 +62,55 @@ describe("Composer", () => {
     renderWithProviders(<Composer number={7} requesterName={null} />);
     expect(screen.getByRole("textbox")).toHaveValue("Half a reply");
   });
+});
+
+it("inserts the selected template at the cursor with literal placeholder values", async () => {
+  const user = userEvent.setup();
+  stubFetch({
+    body: {
+      items: [
+        {
+          id: "template",
+          personal: true,
+          definition: {
+            kind: "reply",
+            name: "Order",
+            body: "Hi {{requester}}, #{{number}} ({{title}}) · {{category}} · {{assignee}}",
+          },
+        },
+      ],
+    },
+  });
+  renderWithProviders(
+    <Composer number={5} requesterName="Erin" title="Fix {{number}}" category={{ id: "id", name: "IT" }} />,
+  );
+  const input = screen.getByRole("textbox");
+  await user.type(input, "A B{ArrowLeft}::or");
+  await screen.findByRole("option", { name: /Order/ });
+  await user.keyboard("{Enter}");
+  expect(input).toHaveValue("A Hi Erin, #5 (Fix {{number}}) · IT · UnassignedB");
+});
+
+it("keeps notes private and drops a removed mention before sending", async () => {
+  const user = userEvent.setup();
+  const person = {
+    id: "7d9f3c56-63c4-4a3e-9d1b-4f7f6e2f9a10",
+    name: "Kim Example",
+    email: "kim@example.org",
+  };
+  const fetch = stubFetch({ body: { items: [person] } }, { status: 201, body: detail });
+  renderWithProviders(<Composer number={1} requesterName="Erin" />);
+  await user.click(screen.getByRole("tab", { name: "Internal note" }));
+  await user.type(screen.getByRole("textbox"), "Ask @");
+  await user.click(await screen.findByRole("option", { name: /Kim Example/ }));
+  await user.click(screen.getByRole("tab", { name: "Reply to requester" }));
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  await user.click(screen.getByRole("tab", { name: "Internal note" }));
+  const input = screen.getByRole("textbox");
+  expect(input).toHaveValue("Ask @Kim Example ");
+  await user.clear(input);
+  await user.type(input, "Already handled");
+  await user.click(screen.getByRole("button", { name: "Add note" }));
+  await waitFor(() => expect(input).toHaveValue(""));
+  expect(JSON.parse(String(fetch.mock.calls.at(-1)![1]?.body))).not.toHaveProperty("mentions");
 });

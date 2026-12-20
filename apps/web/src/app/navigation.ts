@@ -11,6 +11,7 @@ export const navMessages = defineMessages({
     board: "Board",
     tickets: "All tickets",
     form: "Request form",
+    templates: "Templates",
     people: "People",
     integrations: "Integrations",
     audit: "Audit log",
@@ -47,6 +48,7 @@ export const NAVIGATION: NavGroup[] = [
     role: "admin",
     items: [
       { key: "form", to: "/admin/form" },
+      { key: "templates", to: "/admin/templates" },
       { key: "people", to: "/admin/people" },
       { key: "integrations", to: "/admin/integrations", role: "superadmin" },
       { key: "audit", to: "/admin/audit", role: "superadmin" },
