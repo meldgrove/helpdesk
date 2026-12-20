@@ -37,7 +37,8 @@ export function TicketsPage(props: { search: ListSearch; onSearch: (patch: Parti
   const statusLabel = useStatusLabel();
   const { search, onSearch } = props;
   const page = search.page ?? 1;
-  const status = search.status ?? "open";
+  const attention = search.view === "attention";
+  const status = search.status ?? (attention ? "all" : "open");
   const sort = search.sort ?? "updated";
   const query: ListQuery = {
     ...pickFilters(search),
@@ -48,7 +49,8 @@ export function TicketsPage(props: { search: ListSearch; onSearch: (patch: Parti
   };
   const list = useQuery({ ...ticketListQuery(query), placeholderData: keepPreviousData });
   // Any change of filters, status or sort starts again on page 1.
-  const change = (patch: Partial<ListSearch>) => onSearch({ ...patch, page: undefined });
+  const change = (patch: Partial<ListSearch>) =>
+    onSearch({ ...patch, ...(patch.view ? { status: undefined } : {}), page: undefined });
 
   const statusText = (value: StatusFilter) =>
     value === "open"
@@ -76,7 +78,14 @@ export function TicketsPage(props: { search: ListSearch; onSearch: (patch: Parti
       <FilterBar value={search} onChange={change}>
         <Select
           value={status}
-          onValueChange={(next) => change({ status: next === "open" ? undefined : (next as StatusFilter) })}
+          onValueChange={(next) =>
+            change({
+              ...(!attention && ["closed", "done", "cancelled", "all"].includes(next)
+                ? { view: undefined }
+                : {}),
+              status: next === (attention ? "all" : "open") ? undefined : (next as StatusFilter),
+            })
+          }
         >
           <SelectTrigger aria-label={t("status")} className="w-full sm:w-48">
             <SelectValue>{statusText(status)}</SelectValue>

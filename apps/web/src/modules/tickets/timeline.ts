@@ -73,6 +73,14 @@ export function describeEvent(event: TicketEvent, automatic: boolean, words: Eve
   const date = (value: string) => (/^\d{4}-\d{2}-\d{2}/.test(value) ? words.date(value) : value);
 
   switch (event.kind) {
+    case "checklist_changed":
+      return t("evChecklist", { actor, done: event.data.done ?? 0, total: event.data.total ?? 0 });
+    case "linked":
+    case "unlinked":
+      return t(event.kind === "linked" ? "evLinked" : "evUnlinked", {
+        actor,
+        number: event.data.number ?? "",
+      });
     case "created":
       return event.data.source === "staff" ? t("evCreatedStaff", { actor }) : t("evCreatedForm", { actor });
     case "status_changed":

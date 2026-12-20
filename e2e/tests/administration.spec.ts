@@ -10,7 +10,7 @@ test("administration shows only permitted pages and returns to the filtered tick
   await page.getByRole("link", { name: "Open the administration" }).click();
   await expect(page).toHaveURL(/\/admin\/form$/);
   const admin = page.getByRole("navigation", { name: "Administration" });
-  await expect(admin.getByRole("link")).toHaveText(["Request form", "People"]);
+  await expect(admin.getByRole("link")).toHaveText(["Request form", "Templates", "People"]);
   await admin.getByRole("link", { name: "People" }).click();
   await expect(page).toHaveURL(/\/admin\/people$/);
   await page.getByRole("link", { name: "Close the administration" }).click();

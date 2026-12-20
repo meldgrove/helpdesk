@@ -1,3 +1,4 @@
+import { routes as templates } from "./templates/routes";
 import type { AnyRoute } from "@tanstack/react-router";
 import { routes as audit } from "./audit/routes";
 import { routes as board } from "./board/routes";
@@ -15,6 +16,7 @@ export const appRoutes: AnyRoute[] = [
   ...tickets,
   ...requests,
   ...formEditor,
+  ...templates,
   ...people,
   ...integrations,
   ...audit,

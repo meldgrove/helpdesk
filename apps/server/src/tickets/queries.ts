@@ -23,12 +23,14 @@ import {
   type Status,
 } from "@helpdesk/shared/tickets";
 import type { z } from "zod";
-import { EVENT_KINDS } from "@helpdesk/shared/api/tickets";
+import { EVENT_KINDS, reverseLink, type ViewCounts } from "@helpdesk/shared/api/tickets";
 import type { DbOrTx } from "../db/client";
 import {
   attachments,
   categories,
   formVersions,
+  mentions,
+  ticketLinks,
   ticketEvents,
   ticketMessages,
   tickets,
@@ -91,6 +93,14 @@ function toSummary(row: SummaryRow): TicketSummary {
     closedAt: iso(ticket.closedAt),
     revision: ticket.revision,
     messageCount: row.messageCount,
+    ...(ticket.checklist.length
+      ? {
+          progress: {
+            done: ticket.checklist.filter((item) => item.done).length,
+            total: ticket.checklist.length,
+          },
+        }
+      : {}),
   };
 }
 
@@ -103,12 +113,42 @@ function baseSummaryQuery(db: DbOrTx) {
     .leftJoin(assignees, eq(assignees.id, tickets.assigneeId));
 }
 
+const openTickets = sql`${tickets.status} not in ('done','cancelled')`;
+function viewConditions(userId: string, today?: string) {
+  const mine = eq(tickets.assigneeId, userId);
+  const overdue = sql`${tickets.dueDate} < ${today ?? sql`current_date`}`;
+  const unanswered = sql`(select ${ticketMessages.fromRequester} from ${ticketMessages}
+   where ${ticketMessages.ticketId}=${tickets.id} and ${ticketMessages.visibility}='public'
+   order by ${ticketMessages.createdAt} desc limit 1)`;
+  const mentioned = sql`exists(select 1 from ${mentions} join ${ticketMessages} on ${ticketMessages.id}=${mentions.messageId}
+   where ${ticketMessages.ticketId}=${tickets.id} and ${mentions.userId}=${userId} and ${mentions.readAt} is null)`;
+  return {
+    mine: and(openTickets, mine)!,
+    unassigned: and(openTickets, isNull(tickets.assigneeId))!,
+    overdue: and(openTickets, overdue)!,
+    // Closing a ticket does not acknowledge another person's mention.
+    attention: or(mentioned, and(openTickets, mine, or(eq(tickets.status, "new"), overdue, unanswered)))!,
+  };
+}
+
+export async function viewCounts(db: DbOrTx, userId: string, today?: string): Promise<ViewCounts> {
+  const conditions = viewConditions(userId, today);
+  const total = (condition: SQL) => sql<number>`count(*) filter (where ${condition})::int`;
+  const [counts] = await db
+    .select({
+      mine: total(conditions.mine),
+      attention: total(conditions.attention),
+      unassigned: total(conditions.unassigned),
+      overdue: total(conditions.overdue),
+    })
+    .from(tickets);
+  return counts!;
+}
+
 /** Filters shared by the board and the list. */
-function filters(
-  query: { categoryId?: string; assignee?: string; urgency?: string; q?: string },
-  viewer: UserPrincipal,
-): SQL[] {
+function filters(query: BoardQuery, viewer: UserPrincipal): SQL[] {
   const where: SQL[] = [];
+  if (query.view) where.push(viewConditions(viewer.id, query.today)[query.view]);
   if (query.categoryId) where.push(eq(tickets.categoryId, query.categoryId));
   if (query.urgency) where.push(eq(tickets.urgency, query.urgency));
   if (query.assignee === "me") where.push(eq(tickets.assigneeId, viewer.id));
@@ -118,14 +158,23 @@ function filters(
   if (q) {
     const number = /^#?(\d{1,9})$/.exec(q)?.[1];
     const pattern = `%${q.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
-    where.push(
-      or(
-        ilike(tickets.title, pattern),
-        ilike(requesters.name, pattern),
-        ilike(requesters.email, pattern),
-        ...(number ? [eq(tickets.number, Number(number))] : []),
-      )!,
-    );
+    const fields = or(
+      ilike(tickets.title, pattern),
+      ilike(requesters.name, pattern),
+      ilike(requesters.email, pattern),
+      ...(number ? [eq(tickets.number, Number(number))] : []),
+    )!;
+    const answers = sql`exists(select 1 from jsonb_array_elements(${tickets.answers}) a
+      left join lateral jsonb_array_elements_text(a->'display') d(value) on true
+      where a->>'label' ilike ${pattern} or d.value ilike ${pattern})`;
+    const messages = sql`exists(select 1 from ${ticketMessages}
+      where ${ticketMessages.ticketId}=${tickets.id}
+      ${query.scope === "notes" ? sql`and ${ticketMessages.visibility}='internal'` : query.scope === "replies" ? sql`and ${ticketMessages.visibility}='public'` : sql.empty()}
+      and ${ticketMessages.body} ilike ${pattern})`;
+    if (!query.scope) where.push(or(fields, answers, messages)!);
+    else if (query.scope === "ticket") where.push(fields);
+    else if (query.scope === "answers") where.push(answers);
+    else where.push(messages);
   }
   return where;
 }
@@ -141,7 +190,7 @@ export async function loadBoard(db: DbOrTx, query: BoardQuery, viewer: UserPrinc
       const closed = CLOSED_STATUSES.includes(status);
       const where = and(
         eq(tickets.status, status),
-        ...(closed ? [gte(tickets.closedAt, closedSince)] : []),
+        ...(closed && query.view !== "attention" ? [gte(tickets.closedAt, closedSince)] : []),
         ...shared,
       );
       const [rows, [total]] = await Promise.all([
@@ -169,9 +218,10 @@ export async function listTickets(
   viewer: UserPrincipal,
 ): Promise<{ items: TicketSummary[]; total: number }> {
   const where = filters(query, viewer);
-  if (query.status === "open") where.push(sql`${tickets.status} not in ('done', 'cancelled')`);
-  else if (query.status === "closed") where.push(inArray(tickets.status, [...CLOSED_STATUSES]));
-  else if (query.status !== "all") where.push(eq(tickets.status, query.status));
+  const status = query.status ?? (query.view === "attention" ? "all" : "open");
+  if (status === "open") where.push(openTickets);
+  else if (status === "closed") where.push(inArray(tickets.status, [...CLOSED_STATUSES]));
+  else if (status !== "all") where.push(eq(tickets.status, status));
   const order =
     query.sort === "created"
       ? [desc(tickets.createdAt)]
@@ -249,7 +299,11 @@ async function messagesOf(
 }
 
 /** Everything staff see of a ticket. */
-export async function loadTicketDetail(db: DbOrTx, number: number): Promise<TicketDetail | null> {
+export async function loadTicketDetail(
+  db: DbOrTx,
+  number: number,
+  viewerId: string,
+): Promise<TicketDetail | null> {
   const [row] = await db
     .select({
       ...summaryColumns,
@@ -267,7 +321,7 @@ export async function loadTicketDetail(db: DbOrTx, number: number): Promise<Tick
   if (!row) return null;
   const ticket = row.ticket;
   const files = await attachmentsOf(db, ticket.id);
-  const [messages, eventRows, identity] = await Promise.all([
+  const [messages, eventRows, identity, links, unread] = await Promise.all([
     messagesOf(db, ticket.id, files, false),
     db
       .select({ event: ticketEvents, name: users.name, email: users.email })
@@ -276,6 +330,28 @@ export async function loadTicketDetail(db: DbOrTx, number: number): Promise<Tick
       .where(eq(ticketEvents.ticketId, ticket.id))
       .orderBy(asc(ticketEvents.seq)),
     identityRequestsOf(db, ticket.id),
+    db
+      .select({
+        first: ticketLinks.first,
+        kind: ticketLinks.kind,
+        number: tickets.number,
+        title: tickets.title,
+        status: tickets.status,
+      })
+      .from(ticketLinks)
+      .innerJoin(
+        tickets,
+        sql`${tickets.number}=case when ${ticketLinks.first}=${number} then ${ticketLinks.second} else ${ticketLinks.first} end`,
+      )
+      .where(or(eq(ticketLinks.first, number), eq(ticketLinks.second, number)))
+      .orderBy(asc(tickets.number)),
+    db
+      .select({ id: mentions.messageId })
+      .from(mentions)
+      .innerJoin(ticketMessages, eq(ticketMessages.id, mentions.messageId))
+      .where(
+        and(eq(ticketMessages.ticketId, ticket.id), eq(mentions.userId, viewerId), isNull(mentions.readAt)),
+      ),
   ]);
   const events: TicketEvent[] = eventRows.flatMap(({ event, name, email }) => {
     const kind = (EVENT_KINDS as readonly string[]).includes(event.kind)
@@ -301,6 +377,13 @@ export async function loadTicketDetail(db: DbOrTx, number: number): Promise<Tick
     messages,
     events,
     identityRequests: identity,
+    checklist: ticket.checklist,
+    links: links.map(({ first, kind, status, ...link }) => ({
+      ...link,
+      kind: first === number ? kind : reverseLink[kind],
+      status: statusSchema.parse(status),
+    })),
+    unreadMentions: unread.map((row) => row.id),
   };
 }
 

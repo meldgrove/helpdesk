@@ -1,4 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
+import { reverseLink, type LinkChange } from "@helpdesk/shared/api/tickets";
+import { initialChecklist } from "./checklist";
 import type {
   MessageCreate,
   RequestCreate,
@@ -17,12 +19,22 @@ import {
 } from "@helpdesk/shared/tickets";
 import { config } from "../config";
 import { getDb, type DbOrTx, type Tx } from "../db/client";
-import { categories, formVersions, ticketEvents, ticketMessages, tickets, users } from "../db/schema";
+import {
+  categories,
+  formVersions,
+  mentions,
+  ticketLinks,
+  ticketEvents,
+  ticketMessages,
+  tickets,
+  users,
+} from "../db/schema";
 import type { UserPrincipal } from "../auth/principal";
 import { conflict, notFound, validationError } from "../http/errors";
 import { linkUploads, lockUploads } from "../attachments/storage";
 import { displayName, Outbox, type Recipient } from "../notifications/enqueue";
 import {
+  noteMention,
   newTicketPost,
   requesterReplied,
   staffReplied,
@@ -228,6 +240,7 @@ export async function createFromForm(
           requesterId: actor.id,
           assigneeId: assignee?.id ?? null,
           source: "form",
+          checklist: await initialChecklist(tx, category.id, { definition, visible, values }),
           formVersionId: version.id,
           answers,
           submissionKey: input.submissionKey,
@@ -271,6 +284,7 @@ export async function createByStaff(
           assigneeId: assignee?.id ?? null,
           createdById: actor.id,
           source: "staff",
+          checklist: await initialChecklist(tx, category.id),
           submissionKey: input.submissionKey,
         })
         .returning();
@@ -420,6 +434,16 @@ export async function updateTicket(
       change.values.dueDate = patch.dueDate;
       change.events.push(["due_date_changed", { from: ticket.dueDate, to: patch.dueDate }]);
     }
+    if (patch.checklist) {
+      change.values.checklist = patch.checklist;
+      change.events.push([
+        "checklist_changed",
+        {
+          done: String(patch.checklist.filter((item) => item.done).length),
+          total: String(patch.checklist.length),
+        },
+      ]);
+    }
     if (patch.assigneeId !== undefined) await changeAssignee(tx, ticket, patch.assigneeId, actor, change);
     if (patch.status !== undefined) await changeStatus(tx, ticket, patch.status, change);
     return saveChange(tx, ticket, actor, change);
@@ -471,6 +495,35 @@ export async function addStaffMessage(actor: UserPrincipal, number: number, inpu
       .update(tickets)
       .set({ updatedAt: sql`now()` })
       .where(eq(tickets.id, ticket.id));
+    if (visibility === "internal" && input.mentions?.length) {
+      const outbox = new Outbox(ticket.id);
+      for (const id of new Set(input.mentions)) {
+        if (id === actor.id) continue;
+        const user = await person(tx, id);
+        if (
+          !user ||
+          !isStaff(roleSchema.safeParse(user.role).data) ||
+          !body.includes("@" + displayName(user))
+        )
+          throw validationError(
+            { mentions: "Choose a current staff member" },
+            "Check the mentions in your note",
+          );
+        await tx.insert(mentions).values({ messageId: message!.id, userId: id });
+        outbox.personal(
+          "note_mention",
+          recipient(user),
+          noteMention(
+            config().APP_NAME,
+            displayName(user),
+            number,
+            staffUrl(number),
+            actor.name || actor.email,
+          ),
+        );
+      }
+      await outbox.flush(tx);
+    }
     if (visibility === "public") {
       const requester = await person(tx, ticket.requesterId);
       if (requester && requester.id !== actor.id && roleSchema.safeParse(requester.role).success) {
@@ -547,4 +600,48 @@ export async function addRequesterMessage(actor: UserPrincipal, number: number, 
     }
     return message!.id;
   });
+}
+
+/** Lock both ends in number order. A link changes both histories but never copies any messages. */
+export async function changeLink(actor: UserPrincipal, number: number, input: LinkChange) {
+  if (number === input.number)
+    throw validationError({ number: "Choose a different ticket" }, "Choose a different ticket");
+  return getDb().transaction(async (tx) => {
+    const first = await lockTicket(tx, Math.min(number, input.number));
+    const second = await lockTicket(tx, Math.max(number, input.number));
+    staleCheck(first.number === number ? first : second, input.revision);
+    const pair = { first: first.number, second: second.number };
+    const action = input.kind ? "linked" : "unlinked";
+    if (input.kind) {
+      const kind = number === first.number ? input.kind : reverseLink[input.kind];
+      const [added] = await tx
+        .insert(ticketLinks)
+        .values({ ...pair, kind })
+        .onConflictDoNothing()
+        .returning();
+      if (!added) throw conflict("These tickets are already linked");
+    } else {
+      const [removed] = await tx
+        .delete(ticketLinks)
+        .where(and(eq(ticketLinks.first, pair.first), eq(ticketLinks.second, pair.second)))
+        .returning();
+      if (!removed) throw notFound("Link not found");
+    }
+    for (const [ticket, other] of [
+      [first, second],
+      [second, first],
+    ] as const) {
+      await saveChange(tx, ticket, actor, {
+        values: {},
+        events: [[action, { number: String(other.number) }]],
+        outbox: new Outbox(ticket.id),
+      });
+    }
+  });
+}
+export async function readMention(actor: UserPrincipal, messageId: string) {
+  await getDb()
+    .update(mentions)
+    .set({ readAt: new Date() })
+    .where(and(eq(mentions.userId, actor.id), eq(mentions.messageId, messageId)));
 }

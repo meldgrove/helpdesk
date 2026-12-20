@@ -48,6 +48,15 @@ PostgreSQL holds everything except uploaded files, which live in
   asked (`StoredAnswer[]`, labels included).
 - `ticket_messages` (public replies and internal notes), `ticket_events`
   (activity, ordered by `seq`), `attachments`.
+- `templates` holds shared checklist and reply definitions and each staff
+  member's private replies. The service copies matching checklist items onto
+  the ticket at creation. It checks rules against the form's visible questions
+  and validated values. Checklist edits use the ticket revision.
+- `ticket_links` stores each pair once, from the lower number's perspective.
+  The service locks tickets in number order and records both events together.
+- `mentions` records each mentioned staff member and when they acknowledged
+  the note. Staff views and counts use the same predicates in `tickets/queries.ts`.
+  Requester responses exclude notes, mentions, checklists and links.
 - `notifications`: the outbox of emails and Slack messages.
 - `settings`: email, Slack and IAM settings (secrets encrypted with
   `ENCRYPTION_KEY`), the last directory sync.

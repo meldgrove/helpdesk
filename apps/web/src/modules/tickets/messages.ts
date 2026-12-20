@@ -2,6 +2,12 @@ import { defineMessages } from "@/i18n";
 
 export const messages = defineMessages({
   en: {
+    mine: "My tickets",
+    attention: "Needs my attention",
+    overdue: "Overdue",
+    evChecklist: "{actor} updated the checklist ({done}/{total})",
+    evLinked: "{actor} linked ticket #{number}",
+    evUnlinked: "{actor} removed the link to ticket #{number}",
     // Fields
     status: "Status",
     urgency: "Urgency",
@@ -20,7 +26,7 @@ export const messages = defineMessages({
     // Filters
     filters: "Filters",
     search: "Search tickets",
-    searchPlaceholder: "Search title, number, requester…",
+    searchPlaceholder: "Search tickets…",
     allCategories: "All categories",
     inactive: "inactive",
     allUrgencies: "All urgencies",
@@ -75,7 +81,7 @@ export const messages = defineMessages({
     yes: "Yes",
     noCategory: "No category",
     assignToMe: "Assign to me",
-    overdue: "Overdue",
+
     clearDueDate: "Remove due date",
     created: "Created",
     recordedBy: "Recorded by {name}",
@@ -170,9 +176,9 @@ export const messages = defineMessages({
     replyToRequester: "Reply to requester",
     replyPlaceholder: "Write to {name}…",
     replyPlaceholderAnonymous: "Write to the requester…",
-    replyHint: "The requester sees this reply.",
+    replyHint: "The requester sees this reply. Type :: to insert a template.",
     notePlaceholder: "A note for staff…",
-    noteHint: "Only staff see internal notes.",
+    noteHint: "Only staff see internal notes. Type @ to mention a colleague.",
     send: "Send",
     saveNote: "Add note",
     sendShortcut: "Ctrl+Enter or ⌘+Enter",

@@ -7,12 +7,12 @@ by the issuer and exact subject. Email never links accounts.
 
 ## Roles
 
-| Role       | May                                                                                               |
-| ---------- | ------------------------------------------------------------------------------------------------- |
-| Requester  | Send requests, see their own requests (not internal notes), reply.                                |
-| Operator   | Also: the board and every ticket, assignment, replies and internal notes, record requests.        |
-| Admin      | Also: edit the form and the categories, see people and the directory status.                      |
-| Superadmin | Also manage integrations, Hub connections and updates, sync the directory and read the audit log. |
+| Role       | May                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------- |
+| Requester  | Send requests, see their own requests (not internal notes), reply.                                      |
+| Operator   | Also work on all tickets, use shared templates, manage private replies, mention staff and link tickets. |
+| Admin      | Also edit the form, categories and shared templates and see people and the directory status.            |
+| Superadmin | Also manage integrations, Hub connections and updates, sync the directory and read the audit log.       |
 
 ## IAM passkeys
 

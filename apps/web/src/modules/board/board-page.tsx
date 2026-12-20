@@ -51,7 +51,11 @@ export function BoardPage(props: {
           {board.isPlaceholderData ? (
             <Spinner className="text-muted-foreground absolute -top-5 right-0" aria-label={t("updating")} />
           ) : null}
-          <BoardView board={board.data} queryKey={options.queryKey} />
+          <BoardView
+            attention={props.filters.view === "attention"}
+            board={board.data}
+            queryKey={options.queryKey}
+          />
         </div>
       ) : board.isPending ? (
         <BoardSkeleton />

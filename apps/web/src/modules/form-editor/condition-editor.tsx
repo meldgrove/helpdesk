@@ -49,12 +49,13 @@ const isOperator = (value: string): value is Operator => (OPERATORS as readonly 
  * `showIf` on.
  */
 export function ConditionEditor(props: {
-  ctx: EditorContext;
+  ctx: Pick<EditorContext, "categories" | "activeCategoryIds">;
   condition: Condition | null;
   onChange: (condition: Condition | null) => void;
   /** The questions the rules may use (those that come earlier). */
   available: readonly Located[];
   legend: string;
+  labels?: [string, string];
   emptyHint: string;
   problems: readonly Scoped[] | undefined;
 }) {
@@ -84,13 +85,13 @@ export function ConditionEditor(props: {
         <div className="flex items-center gap-2">
           <RadioGroupItem value="always" id={`${id}-always`} />
           <Label htmlFor={`${id}-always`} className="font-normal">
-            {t("alwaysShow")}
+            {props.labels?.[0] ?? t("alwaysShow")}
           </Label>
         </div>
         <div className="flex items-center gap-2">
           <RadioGroupItem value="if" id={`${id}-if`} disabled={!condition && available.length === 0} />
           <Label htmlFor={`${id}-if`} className="font-normal">
-            {t("showOnlyIf")}
+            {props.labels?.[1] ?? t("showOnlyIf")}
           </Label>
         </div>
       </RadioGroup>
@@ -152,7 +153,7 @@ export function ConditionEditor(props: {
 }
 
 function RuleRow(props: {
-  ctx: EditorContext;
+  ctx: Pick<EditorContext, "categories" | "activeCategoryIds">;
   rule: Rule;
   index: number;
   available: readonly Located[];
@@ -263,7 +264,7 @@ const INPUT_TYPES: Partial<Record<Question["type"], string>> = {
 };
 
 function RuleValue(props: {
-  ctx: EditorContext;
+  ctx: Pick<EditorContext, "categories" | "activeCategoryIds">;
   question: Question;
   value: string;
   label: string;

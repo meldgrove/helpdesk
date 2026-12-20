@@ -13,12 +13,13 @@ import {
   ticketKeys,
 } from "@/modules/tickets/api";
 import type { TicketFilters } from "@/modules/tickets/filters";
+import { localToday } from "../tickets/display";
 import { withRevision } from "./board-state";
 import { messages } from "./messages";
 
 export const boardQuery = (filters: TicketFilters) => ({
   queryKey: [...ticketKeys.boards, filters] as const,
-  queryFn: () => api.get<Board>("/board", filters),
+  queryFn: () => api.get<Board>("/board", { ...filters, today: filters.view ? localToday() : undefined }),
   refetchInterval: REFRESH_MS,
   refetchOnWindowFocus: true,
 });

@@ -29,13 +29,17 @@ function renderPage() {
 
 describe("SettingsPage", () => {
   it("lets staff choose Slack direct messages", async () => {
-    const fetch = stubFetch({ body: operator }, { body: { ...operator, notifyVia: "slack" } });
+    const fetch = stubFetch(
+      { body: operator },
+      { body: { items: [] } },
+      { body: { ...operator, notifyVia: "slack" } },
+    );
     renderPage();
 
     await userEvent.click(await screen.findByRole("radio", { name: /Slack direct message/ }));
 
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    const [url, init] = fetch.mock.calls[1]!;
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    const [url, init] = fetch.mock.calls[2]!;
     expect(url).toBe("/api/v1/me");
     expect(init?.method).toBe("PATCH");
     expect(JSON.parse(String(init?.body))).toEqual({ notifyVia: "slack" });
@@ -43,7 +47,7 @@ describe("SettingsPage", () => {
   });
 
   it("disables Slack until it is set up", async () => {
-    stubFetch({ body: { ...operator, slackAvailable: false } });
+    stubFetch({ body: { ...operator, slackAvailable: false } }, { body: { items: [] } });
     renderPage();
 
     expect(await screen.findByRole("radio", { name: /Slack direct message/ })).toBeDisabled();

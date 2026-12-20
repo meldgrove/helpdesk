@@ -663,3 +663,158 @@ describe("categories", () => {
     ).toBe(403);
   });
 });
+
+describe("Staff workflows", () => {
+  const call = (user: User, path: string, body?: unknown) =>
+    request(body ? "POST" : "GET", "/api/v1" + path, { userId: user.id, body });
+  const patch = (body: unknown) => request("PATCH", "/api/v1/tickets/1", { userId: operator.id, body });
+  const counts = async (user: User) => (await call(user, "/ticket-views?today=2026-03-01")).body;
+  const reply = { kind: "reply", name: "Greeting", body: "Hello {{requester}}" };
+  it("protects both libraries and prevents stale changes", async () => {
+    expect((await call(requester, "/templates")).status).toBe(403);
+    expect((await call(operator, "/templates/shared", { definition: reply })).status).toBe(403);
+    expect((await call(operator, "/templates/private", { definition: reply })).status).toBe(200);
+    expect((await call(admin, "/templates")).body.items).toEqual([]);
+    const [previous] = (await call(operator, "/templates")).body.items;
+    expect((await call(admin, "/templates/shared", { previous, definition: reply })).status).toBe(409);
+    expect((await call(admin, "/templates/private/delete", previous)).status).toBe(409);
+    expect(
+      (await call(operator, "/templates/private", { previous, definition: { ...reply, name: "Hello" } }))
+        .status,
+    ).toBe(200);
+    expect((await call(operator, "/templates/private/delete", previous)).status).toBe(409);
+    expect((await call(operator, "/templates/private/delete", { ...previous, revision: 2 })).status).toBe(
+      200,
+    );
+    expect((await call(operator, "/templates")).body.items).toEqual([]);
+  });
+  it("copies matching templates once, preserves ticket edits and hides tasks from the requester", async () => {
+    const definition = {
+      kind: "checklist",
+      name: "Triage",
+      categoryId,
+      condition: { match: "all", rules: [{ questionId: "urgency", operator: "equals", value: "urgent" }] },
+      items: ["Call vendor"],
+    };
+    expect((await call(operator, "/templates/private", { definition })).status).toBe(400);
+    expect((await call(admin, "/templates/shared", { definition })).status).toBe(200);
+    await submit();
+    await submit({ urgency: "low" });
+    const [template] = (await call(operator, "/templates")).body.items;
+    expect((await call(admin, "/templates/shared/delete", template)).status).toBe(200);
+    expect((await ticket(2)).checklist).toEqual([]);
+    expect((await ticket(1)).checklist).toEqual([{ text: "Call vendor", done: false }]);
+    const change = { revision: 1, checklist: [{ text: "Called vendor", done: true }] };
+    expect((await patch(change)).body.progress).toEqual({ done: 1, total: 1 });
+    expect((await patch(change)).status).toBe(409);
+    expect((await call(requester, "/requests/1")).body).not.toHaveProperty("checklist");
+    expect((await call(requester, "/requests/1")).body).not.toHaveProperty("progress");
+  });
+  it("keeps the attention count, board and list in sync through replies, deadlines and closure", async () => {
+    await submit();
+    await submit();
+    expect(await counts(operator)).toEqual({ mine: 0, unassigned: 2, overdue: 0, attention: 0 });
+    await patch({ revision: 1, assigneeId: operator.id });
+    expect(await counts(operator)).toMatchObject({ mine: 1, attention: 1 });
+    await patch({ revision: 2, status: "in_progress", dueDate: "2026-03-01" });
+    expect(await counts(operator)).toMatchObject({ attention: 0, overdue: 0 });
+    await call(requester, "/requests/1/messages", { body: "Wi-Fi still broken" });
+    await call(admin, "/tickets/1/messages", { visibility: "internal", body: "Keep this private" });
+    expect((await call(operator, "/tickets?view=attention")).body.total).toBe(1);
+    expect((await call(operator, "/board?view=attention")).body.columns).toContainEqual(
+      expect.objectContaining({ status: "in_progress", total: 1 }),
+    );
+    await call(admin, "/tickets/1/messages", { body: "Fixed" });
+    expect(await counts(operator)).toMatchObject({ attention: 0 });
+    await patch({ revision: 3, dueDate: "2026-02-28" });
+    expect(await counts(operator)).toMatchObject({ attention: 1, overdue: 1 });
+    expect((await call(admin, "/tickets?view=overdue&today=2026-03-01")).body.total).toBe(1);
+    await patch({ revision: 4, status: "done" });
+    expect(await counts(operator)).toEqual({ mine: 0, unassigned: 1, overdue: 0, attention: 0 });
+  });
+  it("notifies only selected staff, once, and only the recipient can clear a mention", async () => {
+    await setUpIntegrations(getDb());
+    await submit();
+    const note = {
+      body: "@Oscar Operator Private details",
+      visibility: "internal",
+      mentions: [operator.id, operator.id],
+    };
+    expect((await call(admin, "/tickets/1/messages", { ...note, visibility: "public" })).status).toBe(422);
+    expect((await call(admin, "/tickets/1/messages", { ...note, mentions: [requester.id] })).status).toBe(
+      422,
+    );
+    expect((await call(admin, "/tickets/1/messages", note)).status).toBe(201);
+    const detail = await ticket(1);
+    expect(detail.messages).toHaveLength(1);
+    expect(detail.unreadMentions).toEqual([detail.messages[0].id]);
+    const sent = await notificationsOf("note_mention");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ channel: "email", recipientUserId: operator.id });
+    expect(sent[0]!.text).not.toContain("Private details");
+    expect((await call(requester, "/requests/1")).body.messages).toEqual([]);
+    const read = "/mentions/" + detail.messages[0].id + "/read";
+    await call(admin, read, {});
+    expect(await counts(operator)).toMatchObject({ attention: 1, mine: 0 });
+    await call(operator, read, {});
+    expect(await counts(operator)).toMatchObject({ attention: 0 });
+  });
+  it("keeps unread mentions on closed tickets, even beyond the usual board cutoff", async () => {
+    await submit();
+    const note = { visibility: "internal", body: "@Oscar Operator please check", mentions: [operator.id] };
+    await call(admin, "/tickets/1/messages", note);
+    await patch({ revision: 1, status: "done" });
+    await getDb()
+      .update(tickets)
+      .set({ closedAt: new Date("2000-01-01") })
+      .where(eq(tickets.number, 1));
+    expect((await counts(operator)).attention).toBe(1);
+    expect((await call(operator, "/tickets?view=attention")).body.total).toBe(1);
+    expect((await call(operator, "/tickets?view=attention&status=open")).body.total).toBe(0);
+    expect((await call(operator, "/board?view=attention")).body.columns).toContainEqual(
+      expect.objectContaining({ status: "done", total: 1 }),
+    );
+    await call(operator, "/mentions/" + (await ticket(1)).unreadMentions[0] + "/read", {});
+    expect((await counts(operator)).attention).toBe(0);
+    await call(admin, "/tickets/1/messages", note);
+    expect((await counts(operator)).attention).toBe(1);
+  });
+  it("links both ends, rejects duplicates, and keeps requester histories separate", async () => {
+    await submit();
+    await submit({ title: "Another request" }, await createUser("requester"));
+    const link = { number: 1, kind: "duplicate", revision: 1 };
+    expect((await call(requester, "/tickets/2/links", link)).status).toBe(403);
+    expect((await call(operator, "/tickets/1/links", link)).status).toBe(422);
+    expect((await call(operator, "/tickets/2/links", link)).body.links).toMatchObject([
+      { number: 1, kind: "duplicate" },
+    ]);
+    expect((await ticket(1)).links).toMatchObject([{ number: 2, kind: "original" }]);
+    expect(
+      (await call(operator, "/tickets/1/links", { number: 2, kind: "related", revision: 2 })).status,
+    ).toBe(409);
+    expect((await call(requester, "/requests/1")).body).not.toHaveProperty("links");
+    expect(
+      (await call(operator, "/tickets/1/links", { number: 2, kind: null, revision: 2 })).body.links,
+    ).toEqual([]);
+    expect((await ticket(2)).links).toEqual([]);
+    expect((await ticket(2)).revision).toBe(3);
+  });
+  it("searches visible answer text, public replies and notes with literal wildcards", async () => {
+    await submit({ description: "Drive 10%_full" });
+    await call(operator, "/tickets/1/messages", { visibility: "internal", body: "Secret reference" });
+    await call(operator, "/tickets/1/messages", { body: "Replaced drive" });
+    const total = async (q: string, scope?: string) =>
+      (await call(operator, "/tickets?q=" + encodeURIComponent(q) + (scope ? "&scope=" + scope : ""))).body
+        .total;
+    expect(await total("10%_", "answers")).toBe(1);
+    expect(await total("%full")).toBe(0);
+    expect(await total("ticket_messages")).toBe(0);
+    expect(await total("secret")).toBe(1);
+    expect(await total("secret", "replies")).toBe(0);
+    expect(await total("Replaced", "replies")).toBe(1);
+    expect(await total("Replaced", "notes")).toBe(0);
+    expect(await total("SECRET", "notes")).toBe(1);
+    expect(await total("Drive", "ticket")).toBe(0);
+    expect((await call(requester, "/tickets?q=secret")).status).toBe(403);
+  });
+});

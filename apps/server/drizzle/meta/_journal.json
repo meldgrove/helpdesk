@@ -50,6 +50,13 @@
       "when": 1797171591195,
       "tag": "0006_iam_native",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797756057916,
+      "tag": "0007_free_major_mapleleaf",
+      "breakpoints": true
     }
   ]
 }

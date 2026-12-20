@@ -16,6 +16,7 @@ import { useRoleLabel } from "@/lib/labels";
 import { REPOSITORY_URL } from "@/lib/repository";
 import { useTheme } from "@/lib/theme";
 import { useUpdateMe } from "./api";
+import { TemplateLibrary } from "../templates/library";
 import { messages } from "./messages";
 
 /** One choice of a radio group, as a bordered card with a title and a hint. */
@@ -144,6 +145,7 @@ export function SettingsPage() {
       <PageHeader title={t("title")} description={t("description")} />
       <AccountCard me={me} />
       {staff ? <NotificationsCard me={me} /> : <RequesterNote />}
+      {staff ? <TemplateLibrary kind="reply" personal /> : null}
       <AppearanceCard value={theme} onChange={setTheme} />
       <KeyboardShortcutsCard />
       {/* The software's name, also when an installation renames the app. */}

@@ -1,5 +1,6 @@
 import { useMutation, useMutationState, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { localToday } from "./display";
 import type { Category } from "@helpdesk/shared/api/form";
 import type {
   Board,
@@ -39,7 +40,11 @@ export const categoriesQuery = {
 
 export const ticketListQuery = (query: ListQuery) => ({
   queryKey: ticketKeys.list(query),
-  queryFn: () => api.get<{ items: TicketSummary[]; total: number }>("/tickets", query),
+  queryFn: () =>
+    api.get<{ items: TicketSummary[]; total: number }>("/tickets", {
+      ...query,
+      today: query.view ? localToday() : undefined,
+    }),
   refetchInterval: REFRESH_MS,
   refetchOnWindowFocus: true,
 });
@@ -59,6 +64,7 @@ export type TicketChange = {
   category?: { id: string; name: string };
   assignee?: PickedPerson | null;
   dueDate?: string | null;
+  checklist?: TicketDetail["checklist"];
 };
 
 export type TicketUpdate = { number: number; revision: number; change: TicketChange };
@@ -72,6 +78,7 @@ export function toPatch(change: TicketChange, revision: number): TicketPatch {
   if (change.category !== undefined) patch.categoryId = change.category.id;
   if (change.assignee !== undefined) patch.assigneeId = change.assignee?.id ?? null;
   if (change.dueDate !== undefined) patch.dueDate = change.dueDate;
+  if (change.checklist) patch.checklist = change.checklist;
   return patch;
 }
 
@@ -84,6 +91,7 @@ export function withChange(ticket: TicketDetail, change: TicketChange): TicketDe
   if (change.category !== undefined) next.category = change.category;
   if (change.assignee !== undefined) next.assignee = change.assignee;
   if (change.dueDate !== undefined) next.dueDate = change.dueDate;
+  if (change.checklist) next.checklist = change.checklist;
   return next;
 }
 
@@ -125,7 +133,8 @@ const UPDATE_KEY = ["ticket-update"] as const;
  * Changes a ticket's fields. Changes (and board moves) run one after
  * another, each with the newest known revision, so quick changes in a row
  * don't refuse each other. The answer replaces the cached ticket; a stale
- * revision shows a toast and loads the ticket again.
+ * revision shows a toast and loads the ticket again. A checklist replaces
+ * all items, so it must use the exact revision the editor started from.
  */
 export function useUpdateTicket() {
   const t = useT(messages);
@@ -136,7 +145,7 @@ export function useUpdateTicket() {
     mutationFn: ({ number, revision, change }: TicketUpdate) =>
       api.patch<TicketDetail>(
         `/tickets/${number}`,
-        toPatch(change, latestRevision(queryClient, number, revision)),
+        toPatch(change, change.checklist ? revision : latestRevision(queryClient, number, revision)),
       ),
     onSuccess: (detail) => {
       queryClient.setQueryData(ticketKeys.detail(detail.number), detail);

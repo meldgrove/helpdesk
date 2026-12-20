@@ -10,9 +10,11 @@ notes; requesters follow their requests and get emails at each step.
   request has a title, a category and an urgency.
 - **One board** with a column per status (New, In progress, Waiting for
   requester, Waiting for others, Done, Canceled), drag and drop, filters by
-  category, assignee and urgency, and a searchable list.
+  category, assignee and urgency, four ticket views and a searchable
+  list. Search form answers, replies and internal notes too.
 - **Tickets**: assignment, due dates, replies and internal notes, files,
-  activity history. A requester's reply to a done request reopens it for 14
+  activity history, reply templates, staff mentions, checklists and links
+  between tickets. A requester's reply to a done request reopens it for 14
   days.
 - **Sign-in** uses [Meldgrove IAM passkeys](docs/identity-and-access.md#iam-passkeys)
   or a direct OpenID Connect provider. With IAM, approved groups give

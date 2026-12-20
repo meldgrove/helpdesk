@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checklistSchema } from "./templates";
 import { idSchema } from "./common";
 import { answersSchema, questionTypeSchema, validDate } from "../form";
 import { MAX_ATTACHMENTS_PER_MESSAGE, statusSchema, urgencySchema } from "../tickets";
@@ -45,12 +46,26 @@ export const ticketSummarySchema = z.object({
   revision: z.number().int(),
   /** Replies and notes. */
   messageCount: z.number().int(),
+  progress: z.object({ done: z.number().int(), total: z.number().int() }).optional(),
 });
 export type TicketSummary = z.infer<typeof ticketSummarySchema>;
 
 const assigneeFilter = z.union([z.literal("me"), z.literal("none"), idSchema]);
 
-export const boardQuerySchema = z.object({
+export const VIEWS = ["mine", "attention", "unassigned", "overdue"] as const;
+export const viewSchema = z.enum(VIEWS);
+export const viewCountsSchema = z.record(viewSchema, z.number().int());
+export type ViewCounts = z.infer<typeof viewCountsSchema>;
+export const searchScopeSchema = z.enum(["ticket", "answers", "replies", "notes"]);
+export const viewDateSchema = z.object({
+  today: z
+    .string()
+    .refine((value) => validDate(value) && value >= "0001-01-01")
+    .optional(),
+});
+export const boardQuerySchema = viewDateSchema.extend({
+  view: viewSchema.optional(),
+  scope: searchScopeSchema.optional(),
   categoryId: idSchema.optional(),
   assignee: assigneeFilter.optional(),
   urgency: urgencySchema.optional(),
@@ -70,12 +85,8 @@ export const boardSchema = z.object({
 });
 export type Board = z.infer<typeof boardSchema>;
 
-export const ticketListQuerySchema = z.object({
-  status: z.union([statusSchema, z.enum(["open", "closed", "all"])]).default("open"),
-  categoryId: idSchema.optional(),
-  assignee: assigneeFilter.optional(),
-  urgency: urgencySchema.optional(),
-  q: z.string().trim().max(100).optional(),
+export const ticketListQuerySchema = boardQuerySchema.extend({
+  status: z.union([statusSchema, z.enum(["open", "closed", "all"])]).optional(),
   sort: z.enum(["updated", "created", "number", "urgency"]).default("updated"),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -105,6 +116,9 @@ export const EVENT_KINDS = [
   "title_changed",
   "due_date_changed",
   "reopened",
+  "checklist_changed",
+  "linked",
+  "unlinked",
   /** Staff asked IAM for a person (`name`). */
   "identity_requested",
   /** IAM answered (`name`, `to`: approved, rejected, cancelled, or the person's status, e.g. active). */
@@ -120,7 +134,32 @@ export const eventSchema = z.object({
 });
 export type TicketEvent = z.infer<typeof eventSchema>;
 
+export const linkKindSchema = z.enum(["related", "duplicate", "original", "parent", "child"]);
+export type LinkKind = z.infer<typeof linkKindSchema>;
+export const reverseLink: Record<LinkKind, LinkKind> = {
+  related: "related",
+  duplicate: "original",
+  original: "duplicate",
+  parent: "child",
+  child: "parent",
+};
+const linkNumber = z.number().int().positive().max(2147483647);
+export const linkChangeSchema = z.object({
+  number: linkNumber,
+  kind: linkKindSchema.nullable(),
+  revision: z.number().int().positive(),
+});
+export type LinkChange = z.infer<typeof linkChangeSchema>;
+const linkedTicketSchema = z.object({
+  number: linkNumber,
+  kind: linkKindSchema,
+  title: z.string(),
+  status: statusSchema,
+});
 export const ticketDetailSchema = ticketSummarySchema.extend({
+  checklist: checklistSchema,
+  links: z.array(linkedTicketSchema),
+  unreadMentions: z.array(idSchema),
   source: z.enum(["form", "staff"]),
   createdBy: personRefSchema.nullable(),
   formVersion: z.number().int().nullable(),
@@ -147,6 +186,7 @@ export const ticketPatchSchema = z.object({
   categoryId: idSchema.optional(),
   assigneeId: idSchema.nullable().optional(),
   dueDate: dueDateSchema.optional(),
+  checklist: checklistSchema.optional(),
 });
 export type TicketPatch = z.infer<typeof ticketPatchSchema>;
 
@@ -170,7 +210,14 @@ export const messageCreateSchema = z
     path: ["body"],
     message: "Write a message or add a file",
   });
-export type MessageCreate = z.input<typeof messageCreateSchema>;
+export const staffMessageSchema = messageCreateSchema
+  .safeExtend({
+    mentions: z.array(idSchema.toLowerCase()).max(20).optional(),
+  })
+  .refine((value) => !value.mentions?.length || value.visibility === "internal", {
+    message: "Only internal notes can mention staff",
+  });
+export type MessageCreate = z.input<typeof staffMessageSchema>;
 
 /** A requester sends the form. `submissionKey` makes a repeated send create one ticket. */
 export const requestCreateSchema = z.object({

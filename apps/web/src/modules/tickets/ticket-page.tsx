@@ -14,6 +14,8 @@ import { common } from "@/i18n/common";
 import { ApiError } from "@/lib/api";
 import { ticketQuery, usePendingChange, useUpdateTicket, withChange, type TicketChange } from "./api";
 import { Answers } from "./answers";
+import { TicketChecklist, useCheckBeforeClosing } from "./checklist";
+import { LinkedTickets } from "./linked-tickets";
 import { Composer } from "./composer";
 import { IdentityRequests } from "./identity";
 import { messages } from "./messages";
@@ -51,7 +53,7 @@ export function TicketPage({ number }: { number: number }) {
       </Page>
     );
   }
-  return <TicketView ticket={ticket.data} />;
+  return <TicketView key={number} ticket={ticket.data} />;
 }
 
 function TicketView({ ticket: saved }: { ticket: TicketDetail }) {
@@ -59,8 +61,12 @@ function TicketView({ ticket: saved }: { ticket: TicketDetail }) {
   const headingId = useId();
   const update = useUpdateTicket();
   const ticket = withChange(saved, usePendingChange(saved.number));
-  const change = (next: TicketChange) =>
-    update.mutate({ number: saved.number, revision: saved.revision, change: next });
+  const closing = useCheckBeforeClosing();
+  const change = (next: TicketChange) => {
+    const apply = () => update.mutate({ number: saved.number, revision: saved.revision, change: next });
+    if (next.status) closing.check(ticket, next.status, apply);
+    else apply();
+  };
 
   return (
     <Page>
@@ -84,6 +90,7 @@ function TicketView({ ticket: saved }: { ticket: TicketDetail }) {
           className="lg:sticky lg:top-18 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto"
         >
           <TicketPanel ticket={ticket} onChange={change} />
+          <LinkedTickets ticket={ticket} />
         </aside>
 
         <div className="grid min-w-0 gap-6 lg:col-start-1 lg:row-start-1">
@@ -97,16 +104,26 @@ function TicketView({ ticket: saved }: { ticket: TicketDetail }) {
           </Card>
 
           <IdentityRequests ticket={ticket} />
+          <TicketChecklist ticket={ticket} />
+          {closing.dialog}
 
           <section aria-labelledby={headingId} className="grid gap-4">
             <h2 id={headingId} className="text-base font-semibold">
               {t("activity")}
             </h2>
-            <Timeline messages={ticket.messages} events={ticket.events} />
+            <Timeline
+              unread={ticket.unreadMentions}
+              number={ticket.number}
+              messages={ticket.messages}
+              events={ticket.events}
+            />
             <Composer
               key={ticket.number}
               number={ticket.number}
               requesterName={personName(ticket.requester)}
+              title={ticket.title}
+              category={ticket.category}
+              assignee={ticket.assignee}
             />
           </section>
         </div>

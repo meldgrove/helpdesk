@@ -8,10 +8,13 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { Checklist, TemplateDefinition } from "@helpdesk/shared/api/templates";
+import type { LinkKind } from "@helpdesk/shared/api/tickets";
 import type { FormDefinition } from "@helpdesk/shared/form";
 import type { StoredAnswer } from "../../tickets/answers";
 import type { IamRequestCreate } from "../../identity/iam";
@@ -87,6 +90,7 @@ export const tickets = pgTable(
     answers: jsonb("answers").$type<StoredAnswer[]>().notNull().default([]),
     /** One ticket per submission, however often the browser sends it. */
     submissionKey: uuid("submission_key").unique(),
+    checklist: jsonb("checklist").$type<Checklist>().notNull().default([]),
     dueDate: date("due_date"),
     /** Order within the board column; null sorts after ranked tickets, oldest first. */
     boardRank: doublePrecision("board_rank"),
@@ -241,5 +245,50 @@ export const identityRequests = pgTable(
   (table) => [
     index("idx_identity_requests_ticket").on(table.ticketId, table.createdAt),
     index("idx_identity_requests_status").on(table.status),
+  ],
+);
+
+export const templates = pgTable("templates", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  // A deleted owner's private replies must never become shared.
+  ownerId: uuid("owner_id").references(() => users.id, { onDelete: "cascade" }),
+  definition: jsonb("definition").$type<TemplateDefinition>().notNull(),
+  revision: integer("revision").notNull().default(1),
+});
+
+export const mentions = pgTable(
+  "mentions",
+  {
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => ticketMessages.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    readAt: timestamp("read_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.messageId, table.userId] }),
+    index("idx_mentions_unread")
+      .on(table.userId)
+      .where(sql`${table.readAt} is null`),
+  ],
+);
+
+// Store the relationship from the lower ticket number's perspective.
+export const ticketLinks = pgTable(
+  "ticket_links",
+  {
+    first: integer("first")
+      .notNull()
+      .references(() => tickets.number, { onDelete: "cascade" }),
+    second: integer("second")
+      .notNull()
+      .references(() => tickets.number, { onDelete: "cascade" }),
+    kind: text("kind").$type<LinkKind>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.first, table.second] }),
+    index("idx_ticket_links_second").on(table.second),
   ],
 );

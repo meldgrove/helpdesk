@@ -220,7 +220,7 @@ export function definitionProblems(definition: z.infer<typeof formDefinitionBase
   return problems;
 }
 
-function conditionProblems(
+export function conditionProblems(
   condition: Condition,
   earlier: Map<string, Question>,
   path: (string | number)[],

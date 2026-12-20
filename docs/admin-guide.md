@@ -82,13 +82,76 @@ tickets keep it. At least one category stays active.
   reports it once. A request IAM refuses shows as **Refused by IAM** with the
   reason; send a corrected one.
 
+### Finding work
+
+The board and **All tickets** have four views. Each count covers all
+tickets in that view, before extra filters. Select the view again to leave it.
+
+- **My tickets** shows open tickets assigned to you.
+- **Needs my attention** includes your new and overdue tickets, your open tickets
+  where the last public reply came from the requester, and any ticket
+  with an unread mention of you, even if it has since closed. Writing an internal note leaves a
+  requester’s reply unanswered.
+- **Unassigned** shows open tickets without an assignee.
+- **Overdue** shows open tickets due before today in your time zone.
+
+Search everywhere or narrow the search to ticket details (title, number,
+requester name or email), form answers, replies or internal notes. Search
+matches part of a word and ignores capitalization. To include older closed
+tickets, use **All tickets** and change the status filter.
+
+### Replies and mentions
+
+In **Reply to requester**, type `::` and part of a template name. Select a
+reply with the arrow keys and Enter, or click it. Review and edit the inserted
+text, then send. In **My settings**, staff can create, edit and delete
+private reply templates. Only the owner sees them.
+
+In **Internal note**, type `@` and select a colleague. Check the recipients
+under the note before saving. Each gets one notification with a link, by
+email or Slack according to their settings. The note stays in Helpdesk.
+Select **Mark mention as read** on the note to clear that mention.
+Replies and notes have separate drafts.
+
+### Checklists and links
+
+Staff can check off tasks, change items on a ticket, and add tasks by hand
+or from a template. The board card shows progress. Helpdesk asks before
+closing a ticket with unfinished items.
+
+Choose **Link ticket**, select the relationship and enter a ticket number.
+For example, choosing **Parent of** shows **Child of** on the other ticket.
+**Duplicate of** works the same way. **Related to** works in both
+directions. Links leave the two conversations and statuses separate.
+Removing a link removes it on both tickets. Only staff see checklists
+and links.
+
+## Shared templates
+
+Admins and superadmins manage both libraries in **Administration → Templates**.
+
+- **Reply templates** can include `{{requester}}`, `{{number}}`, `{{title}}`,
+  `{{category}}` and `{{assignee}}`. Use the buttons to insert them. For
+  example, “Hello {{requester}}, your ticket #{{number}} is ready for review.”
+- **Checklist templates** have one task per line. Leave **Manual only**
+  selected or choose a category to apply the template on creation. Optionally
+  choose **Only if answers match** and set rules just like on the form.
+  All matching templates contribute tasks. Tickets recorded by staff use
+  category rules only, since they have no form answers. If you remove a
+  question or choice used by a rule, update that template before it can
+  match again.
+
+Editing or deleting a template leaves existing tickets unchanged. Changing a
+ticket’s category later also preserves its checklist.
+
 ## Notifications
 
-| Who           | When                                                                | How                              |
-| ------------- | ------------------------------------------------------------------- | -------------------------------- |
-| Requester     | The request was received, staff replied, the ticket is done         | Email                            |
-| Slack channel | A new ticket; a requester replied to a ticket nobody is assigned to | Slack                            |
-| Assignee      | A ticket was assigned to them; the requester replied                | Email, or Slack if they chose it |
+| Who             | When                                                                | How                              |
+| --------------- | ------------------------------------------------------------------- | -------------------------------- |
+| Requester       | The request was received, staff replied, the ticket is done         | Email                            |
+| Slack channel   | A new ticket; a requester replied to a ticket nobody is assigned to | Slack                            |
+| Assignee        | A ticket was assigned to them; the requester replied                | Email, or Slack if they chose it |
+| Mentioned staff | A colleague mentioned them in an internal note                      | Email or Slack direct message    |
 
 Each person chooses email or Slack in **My settings**. A Slack direct
 message needs a Slack account with the same email address; otherwise the
@@ -169,7 +232,7 @@ Setting up the update service: [Deployment](deployment.md#automatic-updates).
 
 ## Audit log
 
-Superadmins see who changed the form, categories, email, Slack, IAM and the
+Superadmins see who changed the form, categories, shared templates, email, Slack, IAM and the
 directory sync, who installed updates or changed their channel, and when.
 Changes made on the server with `cli settings` show `operator` as the actor
 and the command after the summary. It never holds passwords or tokens.
