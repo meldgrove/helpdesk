@@ -59,11 +59,21 @@ export async function staffProfile(tokens: { idToken?: string; accessToken?: str
   const expiresAt = new Date(
     Math.min(exp, iat + policy.maxAgeSeconds, Date.now() / 1000 + policy.maxAgeSeconds) * 1000,
   );
-  if (!(expiresAt > new Date())) return null;
+  if (!(expiresAt > new Date())) return "expired" as const;
   const link = active.links.find((item) => item.subject === sub);
-  if (!link) return null;
-  const role = await directory().admit(link.userId, tokens, revision);
-  if (!role) return null;
+  if (!link) return "access_denied" as const;
+  let unavailable = false;
+  const role = await directory().admit(
+    link.userId,
+    {
+      ...tokens,
+      onUnavailable: () => {
+        unavailable = true;
+      },
+    },
+    revision,
+  );
+  if (!role) return unavailable ? ("unavailable" as const) : ("access_denied" as const);
   const [user] = await db
     .select()
     .from(users)

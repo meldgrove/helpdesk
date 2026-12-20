@@ -103,7 +103,7 @@ export function createApp() {
     }
     try {
       return await withStaffRequest(() =>
-        auth().handler(
+        auth(url.pathname === "/api/auth/sign-in/social").handler(
           new Request(url, {
             method: c.req.method,
             headers,

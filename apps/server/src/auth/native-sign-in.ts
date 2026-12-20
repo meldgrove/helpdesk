@@ -64,6 +64,7 @@ export async function confirmNative(
   revision: string,
   claims: Record<string, unknown>,
   freshUserId?: string,
+  onUnavailable?: () => void,
 ) {
   const native = nativeIdentity(claims, !!freshUserId);
   if (!native) return null;
@@ -82,7 +83,7 @@ export async function confirmNative(
   const admin = privileged(assigned?.role ?? "");
   if (signed && (!nativeRole(signed.groups, assigned) || (admin && signed.mg_protected !== true)))
     return null;
-  const decision = await verifyNative(sub, sid, signed, admin);
+  const decision = await verifyNative(sub, sid, signed, admin, onUnavailable);
   if (!decision) return null;
   const { groups, revision: mg_rev, checkedAt: checked } = decision;
   const role = nativeRole(groups, assigned);

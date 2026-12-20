@@ -76,6 +76,7 @@ export async function verifyNative(
   sid: string | undefined,
   expected: { mg_rev: string; groups: string[] } | undefined,
   privileged: boolean,
+  onUnavailable?: () => void,
 ) {
   const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, IAM_ZITADEL_TOKEN, IAM_ORIGIN, IAM_BUNDLED } =
     config();
@@ -104,8 +105,12 @@ export async function verifyNative(
       redirect: "error",
       cache: "no-store",
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      if (response.status >= 500 || response.status === 429) onUnavailable?.();
+      return null;
+    }
     const data: unknown = await response.json();
+    if (z.object({ active: z.literal(false) }).safeParse(data).success) return null;
     let current: z.infer<typeof status>;
     if (IAM_ZITADEL_TOKEN) {
       const bound = (IAM_BUNDLED ? bundledStatus : zitadelStatus).parse(data);
@@ -120,6 +125,7 @@ export async function verifyNative(
       return null;
     return { ...current, checkedAt };
   } catch {
+    onUnavailable?.();
     // Network failures and incomplete responses must never renew access.
     return null;
   }
