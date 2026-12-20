@@ -52,13 +52,9 @@ export function nativeIdentity(claims: Record<string, unknown>, fresh: boolean) 
   if (!result.success) return null;
   const { auth_time, iat, exp } = result.data;
   const now = Date.now() / 1000;
-  if (
-    exp <= now ||
-    auth_time > iat ||
-    iat > now + 30 ||
-    auth_time + (fresh ? freshSeconds : nativeSessionSeconds) <= now
-  )
-    return null;
+  if (auth_time > iat || iat > now + 30) return null;
+  if (exp <= now || auth_time + (fresh ? freshSeconds : nativeSessionSeconds) <= now)
+    return "expired" as const;
   // ZITADEL establishes identity only. IAM supplies the complete authorization decision.
   const signed = config().IAM_ZITADEL_TOKEN ? null : approval.safeParse(claims);
   if (signed && !signed.success) return null;
@@ -76,6 +72,7 @@ export async function verifyNative(
   sid: string | undefined,
   expected: { mg_rev: string; groups: string[] } | undefined,
   privileged: boolean,
+  onUnavailable?: () => void,
 ) {
   const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, IAM_ZITADEL_TOKEN, IAM_ORIGIN, IAM_BUNDLED } =
     config();
@@ -104,8 +101,12 @@ export async function verifyNative(
       redirect: "error",
       cache: "no-store",
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      if (response.status >= 500 || response.status === 429) onUnavailable?.();
+      return null;
+    }
     const data: unknown = await response.json();
+    if (z.object({ active: z.literal(false) }).safeParse(data).success) return null;
     let current: z.infer<typeof status>;
     if (IAM_ZITADEL_TOKEN) {
       const bound = (IAM_BUNDLED ? bundledStatus : zitadelStatus).parse(data);
@@ -120,6 +121,7 @@ export async function verifyNative(
       return null;
     return { ...current, checkedAt };
   } catch {
+    onUnavailable?.();
     // Network failures and incomplete responses must never renew access.
     return null;
   }

@@ -7,7 +7,11 @@ import { logger } from "../logger";
 import { jwtClaims } from "./claims";
 import { roleFromGroups } from "./groups";
 
-export type SignInTokens = { idToken?: string | null; accessToken?: string | null };
+export type SignInTokens = {
+  onUnavailable?: () => void;
+  idToken?: string | null;
+  accessToken?: string | null;
+};
 export type SignInGroups = {
   source: "directory" | "sign_in";
   read(
@@ -65,6 +69,7 @@ export async function admit(
   try {
     role = roleFromGroups(await groups.read(claims, subject, tokens, active.policy));
   } catch {
+    tokens.onUnavailable?.();
     logger.warn({ userId }, "could not read the groups at sign-in");
   }
   return db.transaction(async (tx) => {

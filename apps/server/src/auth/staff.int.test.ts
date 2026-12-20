@@ -117,11 +117,17 @@ async function pending() {
   if (config().IAM_BUNDLED) expect(params.get("scope")).toBe("openid profile email");
   const path =
     "/api/auth/callback/oidc?" + new URLSearchParams({ state: params.get("state")!, code: "fixture" });
-  return async () => {
+  return async (expectedError?: string) => {
     nonce = params.get("nonce")!;
     const callback = await request("GET", path, {
       headers: { origin: config().APP_URL, cookie: cookies(result.headers) },
     });
+    if (expectedError) {
+      expect(callback.status).toBe(302);
+      expect(new URL(callback.headers.get("location")!, config().APP_URL).searchParams.get("error")).toBe(
+        expectedError,
+      );
+    }
     return cookies(callback.headers);
   };
 }
@@ -187,6 +193,13 @@ describe("staff sign-in and provider migration", () => {
     overrides = {};
     profile = { sub: subject, groups };
     badSignature = false;
+  });
+  it("distinguishes an expired callback from a verified subject without access", async () => {
+    await apply(initial());
+    overrides = { sub: "unassigned" };
+    const finish = await pending();
+    expect((await me(await finish("access_denied"))).status).toBe(401);
+    expect((await me(await finish("state_mismatch"))).status).toBe(401);
   });
   it("starts locked, never provisions on login, and ignores a recycled email even for a group admin", async () => {
     expect((await start()).status).toBe(403);
@@ -414,6 +427,18 @@ describe("staff sign-in and provider migration", () => {
       };
       await apply(initialNative());
     });
+    it("separates IAM downtime, an expired callback and a denied session", async () => {
+      statusOverride = null;
+      const finish = await pending();
+      expect((await me(await finish("unavailable"))).status).toBe(401);
+      expect((await me(await finish("expired"))).status).toBe(401);
+      statusOverride = { active: false };
+      expect((await me(await (await pending())("access_denied"))).status).toBe(401);
+    });
+    it("reports expired authentication without creating a session", async () => {
+      overrides.auth_time = Math.floor(Date.now() / 1000) - 43200;
+      expect((await me(await (await pending())("expired"))).status).toBe(401);
+    });
     it("pins the reviewed mode and ordinary group rules and requires a separate admin mapping", async () => {
       const [person] = await getDb().select().from(users);
       const admin = { userId: person!.id, subject, role: "superadmin" };
@@ -489,7 +514,6 @@ describe("staff sign-in and provider migration", () => {
         { mg_rev: "" },
         { sid: undefined },
         { auth_time: undefined },
-        { auth_time: Math.floor(Date.now() / 1000) - 43200 },
         { nonce: "wrong" },
       ]) {
         overrides = { ...initialClaims, ...changes };

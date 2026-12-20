@@ -101,7 +101,7 @@ async function complete(request: Request, binding: string) {
   const url = new URL(config().APP_URL + CALLBACK);
   url.search = new URL(request.url).search;
   const state = url.searchParams.get("state");
-  if (!state || !binding) return null;
+  if (!state || !binding) return "expired" as const;
   const [saved] = await db
     .delete(verifications)
     .where(
@@ -111,11 +111,15 @@ async function complete(request: Request, binding: string) {
       ),
     )
     .returning();
-  if (!saved) return null;
+  if (!saved) return "expired" as const;
   const { revision, nonce, verifier, redirect, freshUserId } = pending.parse(JSON.parse(saved.value));
   const current = await currentPolicy(db);
-  if (!current || revision !== current.id) return null;
-  const client = await provider();
+  if (!current || revision !== current.id) return "expired" as const;
+  const error = url.searchParams.get("error");
+  if (error === "access_denied") return "access_denied" as const;
+  if (error === "server_error" || error === "temporarily_unavailable") return "unavailable" as const;
+  const client = await provider().catch(() => null);
+  if (!client) return "unavailable" as const;
   const tokens = await oidc.authorizationCodeGrant(client, url, {
     expectedNonce: nonce,
     expectedState: state,
@@ -136,8 +140,14 @@ async function complete(request: Request, binding: string) {
       post_logout_redirect_uri: config().APP_URL + "/sign-in",
     }).href,
   );
-  const account = await db.transaction((tx) => confirmNative(tx, revision, claims, freshUserId));
-  return account ? { ...account, revision, redirect, logoutUrl } : null;
+  let failure: "expired" | "unavailable" | "access_denied" = "access_denied";
+  const account = await db.transaction((tx) =>
+    confirmNative(tx, revision, claims, freshUserId, (reason) => {
+      failure = reason;
+    }),
+  );
+  if (!account) return failure;
+  return { ...account, revision, redirect, logoutUrl };
 }
 
 // Keep Better Auth's own session and cookie implementation. No account
@@ -215,7 +225,8 @@ export const staffOIDC = {
         ctx.setCookie(STATE_COOKIE, "", { ...cookieOptions(), maxAge: 0 });
         const denied = () => ctx.redirect(config().APP_URL + "/sign-in?error=access_denied");
         const login = await complete(ctx.request, binding).catch(() => null);
-        if (!login) throw denied();
+        if (!login) throw ctx.redirect(config().APP_URL + "/sign-in?error=failed");
+        if (typeof login === "string") throw ctx.redirect(config().APP_URL + "/sign-in?error=" + login);
         const user = await ctx.context.internalAdapter.findUserById(login.userId);
         if (!user) throw denied();
         recordProof({
