@@ -52,13 +52,9 @@ export function nativeIdentity(claims: Record<string, unknown>, fresh: boolean) 
   if (!result.success) return null;
   const { auth_time, iat, exp } = result.data;
   const now = Date.now() / 1000;
-  if (
-    exp <= now ||
-    auth_time > iat ||
-    iat > now + 30 ||
-    auth_time + (fresh ? freshSeconds : nativeSessionSeconds) <= now
-  )
-    return null;
+  if (auth_time > iat || iat > now + 30) return null;
+  if (exp <= now || auth_time + (fresh ? freshSeconds : nativeSessionSeconds) <= now)
+    return "expired" as const;
   // ZITADEL establishes identity only. IAM supplies the complete authorization decision.
   const signed = config().IAM_ZITADEL_TOKEN ? null : approval.safeParse(claims);
   if (signed && !signed.success) return null;

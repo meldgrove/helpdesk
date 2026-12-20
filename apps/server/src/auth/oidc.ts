@@ -140,13 +140,13 @@ async function complete(request: Request, binding: string) {
       post_logout_redirect_uri: config().APP_URL + "/sign-in",
     }).href,
   );
-  let unavailable = false;
+  let failure: "expired" | "unavailable" | "access_denied" = "access_denied";
   const account = await db.transaction((tx) =>
-    confirmNative(tx, revision, claims, freshUserId, () => {
-      unavailable = true;
+    confirmNative(tx, revision, claims, freshUserId, (reason) => {
+      failure = reason;
     }),
   );
-  if (!account) return unavailable ? ("unavailable" as const) : ("access_denied" as const);
+  if (!account) return failure;
   return { ...account, revision, redirect, logoutUrl };
 }
 

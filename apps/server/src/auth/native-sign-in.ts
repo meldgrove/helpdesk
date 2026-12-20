@@ -64,9 +64,13 @@ export async function confirmNative(
   revision: string,
   claims: Record<string, unknown>,
   freshUserId?: string,
-  onUnavailable?: () => void,
+  onFailure?: (reason: "expired" | "unavailable") => void,
 ) {
   const native = nativeIdentity(claims, !!freshUserId);
+  if (native === "expired") {
+    onFailure?.(native);
+    return null;
+  }
   if (!native) return null;
   const { sub, sid, signed } = native;
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"iam-sub:" + sub}))`);
@@ -83,14 +87,17 @@ export async function confirmNative(
   const admin = privileged(assigned?.role ?? "");
   if (signed && (!nativeRole(signed.groups, assigned) || (admin && signed.mg_protected !== true)))
     return null;
-  const decision = await verifyNative(sub, sid, signed, admin, onUnavailable);
+  const decision = await verifyNative(sub, sid, signed, admin, () => onFailure?.("unavailable"));
   if (!decision) return null;
   const { groups, revision: mg_rev, checkedAt: checked } = decision;
   const role = nativeRole(groups, assigned);
   if (!role) return null;
   const validUntil = new Date(checked.getTime() + policy.policy.maxAgeSeconds * 1000);
   const expiresAt = new Date((native.auth_time + nativeSessionSeconds) * 1000);
-  if (validUntil <= new Date() || expiresAt <= new Date()) return null;
+  if (validUntil <= new Date() || expiresAt <= new Date()) {
+    onFailure?.("expired");
+    return null;
+  }
 
   // Serialize appending the first approved link, but never hold the whole
   // directory locked during the network call. Reviewed revisions are immutable.

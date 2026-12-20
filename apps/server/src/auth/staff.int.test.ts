@@ -435,6 +435,10 @@ describe("staff sign-in and provider migration", () => {
       statusOverride = { active: false };
       expect((await me(await (await pending())("access_denied"))).status).toBe(401);
     });
+    it("reports expired authentication without creating a session", async () => {
+      overrides.auth_time = Math.floor(Date.now() / 1000) - 43200;
+      expect((await me(await (await pending())("expired"))).status).toBe(401);
+    });
     it("pins the reviewed mode and ordinary group rules and requires a separate admin mapping", async () => {
       const [person] = await getDb().select().from(users);
       const admin = { userId: person!.id, subject, role: "superadmin" };
@@ -510,7 +514,6 @@ describe("staff sign-in and provider migration", () => {
         { mg_rev: "" },
         { sid: undefined },
         { auth_time: undefined },
-        { auth_time: Math.floor(Date.now() / 1000) - 43200 },
         { nonce: "wrong" },
       ]) {
         overrides = { ...initialClaims, ...changes };
