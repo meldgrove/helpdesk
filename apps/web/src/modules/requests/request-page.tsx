@@ -148,7 +148,8 @@ export function RequestPage({ number }: { number: number }) {
   const request = useQuery(requestQuery(number));
 
   if (request.isPending) return <LoadingState />;
-  if (request.isError) {
+  // Background refreshes keep the shown request (and the reply) even when they fail.
+  if (!request.data) {
     return (
       <Page>
         <ErrorState error={request.error} onRetry={() => void request.refetch()} />
