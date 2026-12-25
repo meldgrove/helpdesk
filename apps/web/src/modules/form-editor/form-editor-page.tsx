@@ -56,7 +56,8 @@ function Header() {
 /** `/admin/form`: the request form's questions and the categories. */
 export function FormEditorPage(props: { tab: FormEditorTab; onTabChange: (tab: FormEditorTab) => void }) {
   const form = useFormQuery();
-  if (form.isLoading || form.isError || !form.data) {
+  // Background refreshes keep the editor (and the draft) even when they fail.
+  if (!form.data) {
     return (
       <Page className="max-w-4xl">
         <Header />

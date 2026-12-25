@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Category, Form } from "@helpdesk/shared/api/form";
@@ -48,11 +48,12 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 /** Answers by path, so the order of the page's requests does not matter. */
@@ -77,6 +78,26 @@ afterEach(() => {
 });
 
 describe("FormEditorPage", () => {
+  it("keeps the draft when a background refresh fails", async () => {
+    const user = userEvent.setup();
+    let down = false;
+    stubApi({
+      "GET /form": () => (down ? { status: 502, body: {} } : { body: form(3) }),
+      "GET /categories": () => ({ body: { items: [CATEGORY] } }),
+    });
+    const client = renderPage();
+    const title = await screen.findByDisplayValue("New request");
+    await user.clear(title);
+    await user.type(title, "New IT request");
+
+    down = true;
+    await act(() => client.refetchQueries({ queryKey: ["form"] }));
+    expect(client.getQueryState(["form"])?.status).toBe("error");
+    // React Query tells the page about the error in a later task.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getByDisplayValue("New IT request")).toBeInTheDocument();
+  });
+
   it("shows the pages, blocks saving with problems and publishes", async () => {
     const user = userEvent.setup();
     const fetch = stubApi({
