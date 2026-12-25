@@ -10,6 +10,7 @@ import { Tabs, TabsList, TabsTrigger } from "@meldgrove/ui/tabs";
 import { Textarea } from "@meldgrove/ui/textarea";
 import { useT } from "@/i18n";
 import { errorMessage } from "@/lib/api";
+import { readDraft, writeDraft } from "@/lib/session-draft";
 import { cn } from "@meldgrove/ui/utils";
 import { useSendMessage } from "./api";
 import { useSuggestions, type Mention } from "./suggestions";
@@ -28,40 +29,20 @@ const draftSchema = z.object({
   mentions: z.array(z.object({ id: z.uuid(), name: z.string(), email: z.string() })).default([]),
 });
 
-function readDraft(key: string, visibility: Visibility): Draft {
-  const empty = { ...EMPTY, visibility };
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    const parsed = draftSchema.safeParse(raw ? JSON.parse(raw) : null);
-    return parsed.success && parsed.data.visibility === visibility ? parsed.data : empty;
-  } catch {
-    return empty;
-  }
-}
-
-function writeDraft(key: string, draft: Draft) {
-  try {
-    if (draft.body === "" && draft.files.length === 0) {
-      window.sessionStorage.removeItem(key);
-    } else {
-      window.sessionStorage.setItem(key, JSON.stringify(draft));
-    }
-  } catch {
-    // Storage may be full or blocked; the draft still lives in this page.
-  }
-}
-
 /**
  * The draft of a reply or note: it lives in the page (refreshes of the
  * ticket don't touch it) and in the tab's session storage (a reload keeps it).
  */
 function useDraft(number: number, visibility: Visibility, viewerId: string) {
   const key = `helpdesk.ticket-draft.${viewerId}.${number}.${visibility}`;
-  const [draft, setDraft] = useState<Draft>(() => readDraft(key, visibility));
+  const [draft, setDraft] = useState<Draft>(() => {
+    const saved = readDraft(key, draftSchema);
+    return saved?.visibility === visibility ? saved : { ...EMPTY, visibility };
+  });
   const update = (patch: Partial<Draft>) =>
     setDraft((current) => {
       const next = { ...current, ...patch };
-      writeDraft(key, next);
+      writeDraft(key, next.body === "" && next.files.length === 0 ? null : next);
       return next;
     });
   return [draft, update] as const;

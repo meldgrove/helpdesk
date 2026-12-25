@@ -3,7 +3,13 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { RotateCcw, Send } from "lucide-react";
 import { toast } from "sonner";
-import type { Answer, Attachment, Message, RequestDetail } from "@helpdesk/shared/api/tickets";
+import { z } from "zod";
+import {
+  attachmentSchema,
+  type Answer,
+  type Message,
+  type RequestDetail,
+} from "@helpdesk/shared/api/tickets";
 import { AttachmentList, AttachmentPicker } from "@/components/attachments";
 import { Page, PageHeader } from "@meldgrove/ui/page";
 import { ErrorState, LoadingState } from "@meldgrove/ui/states";
@@ -19,6 +25,7 @@ import { useMe } from "@/hooks/use-me";
 import { api, errorMessage } from "@/lib/api";
 import { useFormatter } from "@/lib/format";
 import { queryClient } from "@/lib/query";
+import { readDraft, writeDraft } from "@/lib/session-draft";
 import { cn } from "@meldgrove/ui/utils";
 import { useT } from "@/i18n";
 import { requestQuery } from "./api";
@@ -84,10 +91,21 @@ function MessageItem({ message, mine }: { message: Message; mine: boolean }) {
   );
 }
 
+const replySchema = z.object({ body: z.string(), files: z.array(attachmentSchema) });
+type Reply = z.infer<typeof replySchema>;
+
 function ReplyBox({ request }: { request: RequestDetail }) {
   const t = useT(messages);
-  const [body, setBody] = useState("");
-  const [files, setFiles] = useState<Attachment[]>([]);
+  const draftKey = `helpdesk.request-reply.${useMe().id}.${request.number}`;
+  const [{ body, files }, setDraft] = useState<Reply>(
+    () => readDraft(draftKey, replySchema) ?? { body: "", files: [] },
+  );
+  const update = (patch: Partial<Reply>) =>
+    setDraft((current) => {
+      const next = { ...current, ...patch };
+      writeDraft(draftKey, next.body === "" && next.files.length === 0 ? null : next);
+      return next;
+    });
   const [uploading, setUploading] = useState(false);
   const reply = useMutation({
     mutationFn: () =>
@@ -98,8 +116,7 @@ function ReplyBox({ request }: { request: RequestDetail }) {
     onSuccess: (detail) => {
       queryClient.setQueryData(requestQuery(request.number).queryKey, detail);
       void queryClient.invalidateQueries({ queryKey: ["requests"] });
-      setBody("");
-      setFiles([]);
+      update({ body: "", files: [] });
       toast.success(t("replied"));
     },
     onError: (error) => toast.error(errorMessage(error)),
@@ -128,10 +145,14 @@ function ReplyBox({ request }: { request: RequestDetail }) {
         value={body}
         maxLength={10_000}
         placeholder={t("replyPlaceholder")}
-        onChange={(event) => setBody(event.target.value)}
+        onChange={(event) => update({ body: event.target.value })}
       />
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <AttachmentPicker value={files} onChange={setFiles} onBusyChange={setUploading} />
+        <AttachmentPicker
+          value={files}
+          onChange={(next) => update({ files: next })}
+          onBusyChange={setUploading}
+        />
         <Button type="submit" disabled={empty || uploading || reply.isPending}>
           {reply.isPending ? <Spinner /> : <Send />}
           {t("reply")}
@@ -219,7 +240,7 @@ export function RequestPage({ number }: { number: number }) {
             </ol>
           )}
           {detail.canReply ? (
-            <ReplyBox request={detail} />
+            <ReplyBox key={detail.number} request={detail} />
           ) : (
             <Alert>
               <AlertDescription className="flex flex-wrap items-center gap-3">

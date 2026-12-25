@@ -1,8 +1,10 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Paperclip, Send } from "lucide-react";
+import { z } from "zod";
 import type { Form } from "@helpdesk/shared/api/form";
-import type { Attachment } from "@helpdesk/shared/api/tickets";
+import { attachmentSchema, type Attachment } from "@helpdesk/shared/api/tickets";
 import {
+  answersSchema,
   isAnswered,
   validateAnswers,
   visibleForm,
@@ -18,6 +20,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@meld
 import { FieldGroup } from "@meldgrove/ui/field";
 import { Spinner } from "@meldgrove/ui/spinner";
 import { ApiError, api, errorMessage } from "@/lib/api";
+import { readDraft, writeDraft } from "@/lib/session-draft";
 import { LocaleContext, useT } from "@/i18n";
 import { formMessages, issueMessages } from "./messages";
 import { QuestionField, useChoices, type Choice } from "./question-field";
@@ -50,12 +53,20 @@ const ISSUE_BY_TEXT = new Map(
   Object.entries(issueMessages.en).map(([code, text]) => [text, code as AnswerIssue]),
 );
 
+const draftSchema = z.object({
+  versionId: z.string(),
+  answers: answersSchema,
+  files: z.record(z.string(), z.array(attachmentSchema)),
+  step: z.number(),
+  submissionKey: z.string(),
+});
+
 /**
  * The request form, one page at a time. Pages and questions appear by their
  * show-if rules (shared with the server); the last step reviews the answers.
  * Its own texts follow the form's language, not the app's.
  */
-export function FormRunner(props: { form: Form; onSent: (number: number) => void }) {
+export function FormRunner(props: { form: Form; draftKey: string; onSent: (number: number) => void }) {
   const language = props.form.definition.language;
   return (
     <LocaleContext.Provider value={language}>
@@ -66,7 +77,15 @@ export function FormRunner(props: { form: Form; onSent: (number: number) => void
   );
 }
 
-function Runner({ form, onSent }: { form: Form; onSent: (number: number) => void }) {
+function Runner({
+  form,
+  draftKey,
+  onSent,
+}: {
+  form: Form;
+  draftKey: string;
+  onSent: (number: number) => void;
+}) {
   const t = useT(formMessages);
   const issue = useT(issueMessages);
   const categoryChoices = useMemo(
@@ -74,15 +93,25 @@ function Runner({ form, onSent }: { form: Form; onSent: (number: number) => void
     [form.categories],
   );
   const choicesOf = useChoices(categoryChoices);
-  const [answers, setAnswers] = useState<Answers>({});
-  const [files, setFiles] = useState<Record<string, Attachment[]>>({});
-  const [step, setStep] = useState(0);
+  const [saved] = useState(() => {
+    const draft = readDraft(draftKey, draftSchema);
+    // The answers belong to one version of the form.
+    return draft?.versionId === form.versionId ? draft : null;
+  });
+  const [answers, setAnswers] = useState<Answers>(saved?.answers ?? {});
+  const [files, setFiles] = useState<Record<string, Attachment[]>>(saved?.files ?? {});
+  const [step, setStep] = useState(saved?.step ?? 0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(0);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<{ message: string; reload?: boolean } | null>(null);
-  const submissionKey = useMemo(() => crypto.randomUUID(), []);
+  const [submissionKey] = useState(() => saved?.submissionKey ?? crypto.randomUUID());
   const top = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (Object.keys(answers).length === 0) return;
+    writeDraft(draftKey, { versionId: form.versionId, answers, files, step, submissionKey });
+  }, [draftKey, form.versionId, answers, files, step, submissionKey]);
 
   const definition = form.definition;
   const context = useMemo(
@@ -159,6 +188,7 @@ function Runner({ form, onSent }: { form: Form; onSent: (number: number) => void
         answers: values,
         submissionKey,
       });
+      writeDraft(draftKey, null);
       onSent(created.number);
     } catch (error) {
       if (error instanceof ApiError && error.status === 422 && error.fields) {

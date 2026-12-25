@@ -52,6 +52,7 @@ const form: Form = {
 };
 
 afterEach(() => {
+  window.sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -60,7 +61,7 @@ describe("FormRunner", () => {
     const user = userEvent.setup();
     const fetch = stubFetch({ status: 201, body: { number: 7 } });
     const sent = vi.fn();
-    renderWithProviders(<FormRunner form={form} onSent={sent} />);
+    renderWithProviders(<FormRunner form={form} draftKey="draft" onSent={sent} />);
 
     expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Next/ }));
@@ -106,7 +107,7 @@ describe("FormRunner", () => {
   it("skips pages whose rules do not match and drops their answers", async () => {
     const user = userEvent.setup();
     const fetch = stubFetch({ status: 201, body: { number: 8 } });
-    renderWithProviders(<FormRunner form={form} onSent={() => undefined} />);
+    renderWithProviders(<FormRunner form={form} draftKey="draft" onSent={() => undefined} />);
     await user.type(screen.getByLabelText("What is your request about?"), "Payslip");
     await user.click(screen.getByLabelText("HR"));
     await user.click(screen.getByLabelText("Normal"));
@@ -133,7 +134,9 @@ describe("FormRunner", () => {
       },
     });
     const german: Form = { ...form, definition: { ...form.definition, language: "de" } };
-    const { container } = renderWithProviders(<FormRunner form={german} onSent={() => undefined} />);
+    const { container } = renderWithProviders(
+      <FormRunner form={german} draftKey="draft" onSent={() => undefined} />,
+    );
 
     expect(container.querySelector('[lang="de"]')).not.toBeNull();
     expect(screen.getByText("Schritt 1 von 3")).toBeInTheDocument();
