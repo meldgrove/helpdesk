@@ -1,11 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { z } from "zod";
-import type { Attachment, StaffTicketCreate } from "@helpdesk/shared/api/tickets";
-import { URGENCIES, urgencySchema, type Urgency } from "@helpdesk/shared/tickets";
+import { attachmentSchema, type Attachment, type StaffTicketCreate } from "@helpdesk/shared/api/tickets";
+import { URGENCIES, urgencySchema } from "@helpdesk/shared/tickets";
 import { AttachmentPicker } from "@/components/attachments";
 import { Page, PageHeader } from "@meldgrove/ui/page";
 import { PersonPicker, type PickedPerson } from "@/components/person-picker";
@@ -17,23 +17,28 @@ import { Input } from "@meldgrove/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@meldgrove/ui/select";
 import { Spinner } from "@meldgrove/ui/spinner";
 import { Textarea } from "@meldgrove/ui/textarea";
+import { useMe } from "@/hooks/use-me";
 import { useT } from "@/i18n";
 import { common } from "@/i18n/common";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { useUrgencyLabel } from "@/lib/labels";
+import { readDraft, writeDraft } from "@/lib/session-draft";
 import { applyServerErrors, useSchemaResolver } from "@/lib/validation";
 import { categoriesQuery, ticketKeys } from "./api";
 import { messages } from "./messages";
 
-type Values = {
-  requester: PickedPerson | null;
-  title: string;
-  categoryId: string;
-  urgency: Urgency;
-  description: string;
-  assignee: PickedPerson | null;
-  attachments: Attachment[];
-};
+const personSchema = z.object({ id: z.string(), name: z.string(), email: z.string() }).nullable();
+const valuesSchema = z.object({
+  requester: personSchema,
+  title: z.string(),
+  categoryId: z.string(),
+  urgency: urgencySchema,
+  description: z.string(),
+  assignee: personSchema,
+  attachments: z.array(attachmentSchema),
+});
+type Values = z.infer<typeof valuesSchema>;
+const draftSchema = z.object({ values: valuesSchema, submissionKey: z.string() });
 
 const SERVER_FIELDS = {
   requesterId: "requester",
@@ -49,8 +54,10 @@ export function NewTicketPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const categories = useQuery(categoriesQuery);
-  // One key per visit: sending twice (double click, retry) creates one ticket.
-  const [submissionKey] = useState(() => crypto.randomUUID());
+  const draftKey = `helpdesk.new-ticket.${useMe().id}`;
+  const [saved] = useState(() => readDraft(draftKey, draftSchema));
+  // One key per ticket: sending twice (double click, retry) creates one ticket.
+  const [submissionKey] = useState(() => saved?.submissionKey ?? crypto.randomUUID());
   const [uploading, setUploading] = useState(false);
 
   const schema = useMemo(
@@ -69,7 +76,7 @@ export function NewTicketPage() {
   const resolver = useSchemaResolver<Values, Values>(schema);
   const form = useForm<Values, unknown, Values>({
     resolver,
-    defaultValues: {
+    defaultValues: saved?.values ?? {
       requester: null,
       title: "",
       categoryId: "",
@@ -80,6 +87,10 @@ export function NewTicketPage() {
     },
   });
   const errors = form.formState.errors;
+  useEffect(() => {
+    const subscription = form.watch(() => writeDraft(draftKey, { values: form.getValues(), submissionKey }));
+    return () => subscription.unsubscribe();
+  }, [form, draftKey, submissionKey]);
 
   const create = useMutation({
     mutationFn: (body: StaffTicketCreate) => api.post<{ number: number }>("/tickets", body),
@@ -98,6 +109,7 @@ export function NewTicketPage() {
         attachmentIds: values.attachments.map((file) => file.id),
         submissionKey,
       });
+      writeDraft(draftKey, null);
       void queryClient.invalidateQueries({ queryKey: ticketKeys.boards });
       void queryClient.invalidateQueries({ queryKey: ticketKeys.lists });
       toast.success(t("createdToast", { number }));

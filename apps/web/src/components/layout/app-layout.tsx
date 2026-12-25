@@ -120,7 +120,8 @@ export function AppLayout() {
             : undefined
         }
       >
-        <Outlet />
+        {/* A page never carries one person's input over to another who signed in in the meantime. */}
+        <Outlet key={me.id} />
       </AppFrame>
     </SuperadminUpdates>
   );

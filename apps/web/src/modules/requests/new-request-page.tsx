@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Page, PageHeader } from "@meldgrove/ui/page";
 import { ErrorState, LoadingState } from "@meldgrove/ui/states";
+import { useMe } from "@/hooks/use-me";
 import { queryClient } from "@/lib/query";
 import { translate, useT } from "@/i18n";
 import { formQuery } from "./api";
@@ -11,6 +12,7 @@ import { formMessages, messages } from "./messages";
 
 export function NewRequestPage() {
   const t = useT(messages);
+  const me = useMe();
   const navigate = useNavigate();
   const form = useQuery({ ...formQuery, staleTime: Infinity, refetchOnWindowFocus: false });
 
@@ -26,6 +28,7 @@ export function NewRequestPage() {
           // A new version of the form starts a fresh run.
           key={form.data.versionId}
           form={form.data}
+          draftKey={`helpdesk.new-request.${me.id}`}
           onSent={(number) => {
             toast.success(translate(formMessages, form.data.definition.language)("sent", { number }));
             void queryClient.invalidateQueries({ queryKey: ["requests"] });
