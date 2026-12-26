@@ -29,6 +29,7 @@ const pending = z.object({
   nonce: z.string(),
   redirect: z.string(),
   freshUserId: z.uuid().optional(),
+  silent: z.boolean().optional(),
 });
 
 export async function provider() {
@@ -58,7 +59,7 @@ export async function provider() {
 
 // The browser holds a random binding. The PKCE verifier and nonce never
 // leave the server. Consume a pending login once, before exchanging its code.
-async function start(callbackURL: string, freshUserId?: string) {
+async function start(callbackURL: string, freshUserId?: string, silent = false) {
   const db = getDb();
   const current = await currentPolicy(db);
   if (!current) return null;
@@ -80,7 +81,7 @@ async function start(callbackURL: string, freshUserId?: string) {
   const url = oidc.buildAuthorizationUrl(client, {
     redirect_uri: APP_URL + CALLBACK,
     scope: OIDC_SCOPES,
-    ...(freshUserId ? { prompt: "login", max_age: "0" } : {}),
+    ...(freshUserId ? { prompt: "login", max_age: "0" } : silent ? { prompt: "none" } : {}),
     state,
     nonce,
     code_challenge_method: "S256",
@@ -90,7 +91,14 @@ async function start(callbackURL: string, freshUserId?: string) {
   await db.delete(verifications).where(lte(verifications.expiresAt, new Date()));
   await db.insert(verifications).values({
     identifier: "staff-oidc:" + sha256(state + "." + binding),
-    value: JSON.stringify({ revision: current.id, nonce, verifier, freshUserId, redirect: redirect.href }),
+    value: JSON.stringify({
+      revision: current.id,
+      nonce,
+      verifier,
+      freshUserId,
+      silent,
+      redirect: redirect.href,
+    }),
     expiresAt: new Date(Date.now() + lifetime * 1000),
   });
   return { binding, url: url.href };
@@ -112,10 +120,19 @@ async function complete(request: Request, binding: string) {
     )
     .returning();
   if (!saved) return "expired" as const;
-  const { revision, nonce, verifier, redirect, freshUserId } = pending.parse(JSON.parse(saved.value));
+  const { revision, nonce, verifier, redirect, freshUserId, silent } = pending.parse(JSON.parse(saved.value));
   const current = await currentPolicy(db);
   if (!current || revision !== current.id) return "expired" as const;
   const error = url.searchParams.get("error");
+  // Only return to the checked, same-origin destination from this browser's saved attempt.
+  if (
+    silent &&
+    error &&
+    ["login_required", "interaction_required", "account_selection_required", "consent_required"].includes(
+      error,
+    )
+  )
+    return { signedOut: true, redirect } as const;
   if (error === "access_denied") return "access_denied" as const;
   if (error === "server_error" || error === "temporarily_unavailable") return "unavailable" as const;
   const client = await provider().catch(() => null);
@@ -151,15 +168,14 @@ async function complete(request: Request, binding: string) {
 }
 
 // Keep Better Auth's own session and cookie implementation. No account
-// linking or password fallback. Only native sessions retain an encrypted logout hint.
-export const staffOIDC = {
-  id: "staff-oidc",
+// linking or password fallback. Keep the encrypted logout hint on this browser’s session.
+export const staffLogout = {
+  id: "staff-logout",
   endpoints: {
-    endNativeLogin: createAuthEndpoint(
+    endStaffLogin: createAuthEndpoint(
       "/staff-oidc/sign-out",
       { method: "POST", requireHeaders: true },
       async (ctx) => {
-        if (!config().IAM_NATIVE) throw new APIError("FORBIDDEN");
         const token = await ctx.getSignedCookie(
           ctx.context.authCookies.sessionToken.name,
           ctx.context.secret,
@@ -175,6 +191,12 @@ export const staffOIDC = {
         return ctx.json({ success: true, url, redirect: false });
       },
     ),
+  },
+} satisfies BetterAuthPlugin;
+
+export const staffOIDC = {
+  id: "staff-oidc",
+  endpoints: {
     startStaffLogin: createAuthEndpoint(
       "/staff-oidc/start",
       {
@@ -185,6 +207,7 @@ export const staffOIDC = {
           provider: z.literal("oidc"),
           idToken: z.never().optional(),
           fresh: z.literal("1").optional(),
+          additionalParams: z.object({ prompt: z.literal("none") }).optional(),
           callbackURL: z.string().max(2048).default("/"),
         }),
       },
@@ -210,11 +233,12 @@ export const staffOIDC = {
           if (!current?.sid) throw new APIError("FORBIDDEN");
           freshUserId = current.userId;
         }
-        const login = await start(ctx.body.callbackURL, freshUserId).catch(() => null);
+        const silent = ctx.body.additionalParams?.prompt === "none" && !freshUserId;
+        const login = await start(ctx.body.callbackURL, freshUserId, silent).catch(() => null);
         if (!login) throw new APIError("FORBIDDEN", { message: "Single sign-on is unavailable." });
         ctx.setCookie(STATE_COOKIE, login.binding, { ...cookieOptions(), maxAge: lifetime });
         if (freshUserId) throw ctx.redirect(login.url);
-        return ctx.json({ url: login.url, redirect: true });
+        return ctx.json({ url: login.url, redirect: !silent });
       },
     ),
     completeStaffLogin: createAuthEndpoint(
@@ -227,6 +251,7 @@ export const staffOIDC = {
         const login = await complete(ctx.request, binding).catch(() => null);
         if (!login) throw ctx.redirect(config().APP_URL + "/sign-in?error=failed");
         if (typeof login === "string") throw ctx.redirect(config().APP_URL + "/sign-in?error=" + login);
+        if ("signedOut" in login) throw ctx.redirect(login.redirect);
         const user = await ctx.context.internalAdapter.findUserById(login.userId);
         if (!user) throw denied();
         recordProof({

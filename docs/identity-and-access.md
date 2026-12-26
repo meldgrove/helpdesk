@@ -5,6 +5,19 @@ Choose one sign-in provider per installation. New setups can use
 including [direct OpenID Connect](#direct-openid-connect). All modes identify a person
 by the issuer and exact subject. Email never links accounts.
 
+Opening a protected page without a local session checks the shared
+login once. With an active login and access to Helpdesk, the requested
+page opens directly. Otherwise sign in or check the error shown.
+The app switcher, bookmarks and direct links work the same way.
+
+For Keycloak or another external provider, register `<APP_URL>/` as
+the exact post-logout redirect URI, including the final slash. **Sign
+out** ends the app session and sends this browser to the provider's
+end-session endpoint on the issuer origin. If the app cannot start
+shared sign-out, including for sessions created before the upgrade,
+sign out at the provider too. Other apps can keep their own sessions
+until notified or until those sessions expire.
+
 ## Roles
 
 | Role       | May                                                                                                     |

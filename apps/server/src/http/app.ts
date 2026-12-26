@@ -35,7 +35,7 @@ export function createApp() {
         imgSrc: ["'self'", "data:", "blob:", "https:"],
         fontSrc: ["'self'", "data:"],
         connectSrc: ["'self'", ...errorReportingSources()],
-        formAction: ["'self'", ...(config().IAM_NATIVE ? [config().OIDC_ISSUER] : [])],
+        formAction: ["'self'", new URL(config().OIDC_ISSUER).origin],
         frameAncestors: ["'none'"],
         baseUri: ["'self'"],
         objectSrc: ["'none'"],
@@ -94,11 +94,11 @@ export function createApp() {
     headers.set(CLIENT_IP_HEADER, clientIp(c) ?? "unknown");
     const body = c.req.method === "GET" ? undefined : c.req.raw.body;
     const url = new URL(c.req.raw.url);
-    if (config().IAM_NATIVE) {
+    if (url.pathname === "/api/auth/sign-out") url.pathname = "/api/auth/staff-oidc/sign-out";
+    else if (config().IAM_NATIVE) {
       if (url.pathname === "/api/auth/sign-in/social") url.pathname = "/api/auth/staff-oidc/start";
       else if (url.pathname === "/api/auth/callback/oidc" && c.req.method === "GET")
         url.pathname = "/api/auth/staff-oidc/callback";
-      else if (url.pathname === "/api/auth/sign-out") url.pathname = "/api/auth/staff-oidc/sign-out";
       else return c.body(null, 405);
     }
     try {
@@ -126,7 +126,7 @@ export function createApp() {
   // provider-token endpoints that Helpdesk does not use.
   app.on(["GET", "POST"], "/api/auth/callback/oidc", jsonLimit, authHandler);
   app.post("/api/auth/sign-in/social", jsonLimit, authHandler);
-  app.post("/api/auth/sign-out", jsonLimit, authHandler);
+  app.post("/api/auth/sign-out", jsonLimit, sameOrigin, authHandler);
 
   if (config().IAM_NATIVE) {
     app.post("/api/auth/backchannel-logout", bodyLimit({ maxSize: 20_000 }), async (c) => {
