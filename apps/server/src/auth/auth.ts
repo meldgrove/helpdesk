@@ -3,13 +3,14 @@ import { APIError, createAuthMiddleware, addOAuthServerContext } from "better-au
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { genericOAuth } from "better-auth/plugins";
 import { eq, sql } from "drizzle-orm";
+import { encryptSecret } from "../core/crypto";
 import { config } from "../config";
 import { getDb } from "../db/client";
 import { accounts, authRateLimits, sessions, users, verifications } from "../db/schema";
 import { CLIENT_IP_HEADER } from "../http/client-ip";
 import { logger } from "../logger";
 import { sessionProof, staffProfile } from "./sign-in";
-import { staffOIDC } from "./oidc";
+import { staffLogout, staffOIDC } from "./oidc";
 import { nativeSessionSeconds } from "./native";
 import { currentPolicy } from "./policy";
 
@@ -53,7 +54,10 @@ function createAuth() {
       expiresIn: settings.IAM_NATIVE ? nativeSessionSeconds : 3600,
       disableSessionRefresh: true,
       cookieCache: { enabled: false },
-      additionalFields: { staffRevision: { type: "string", required: false, input: false } },
+      additionalFields: {
+        nativeLogoutUrl: { type: "string", required: false, input: false, returned: false },
+        staffRevision: { type: "string", required: false, input: false },
+      },
     },
     account: {
       accountLinking: { enabled: false, disableImplicitLinking: true },
@@ -88,6 +92,7 @@ function createAuth() {
       }),
     },
     plugins: [
+      staffLogout,
       settings.IAM_NATIVE
         ? staffOIDC
         : genericOAuth({
@@ -121,12 +126,30 @@ function createAuth() {
       session: {
         create: {
           // Access is checked at every sign-in; no access, no session.
-          before: async (session) => {
+          before: async (session, context) => {
             const proof = await sessionProof(session.userId);
             if (!proof) return false;
+            // Keep the hint from this verified exchange, never another device's account token.
+            const provider = context?.context.socialProviders.find((item) => item.id === "oidc");
+            const logout =
+              proof.idToken &&
+              (await provider?.createEndSessionURL?.({
+                idToken: proof.idToken,
+                postLogoutRedirectURI: settings.APP_URL + "/",
+              }));
+            const url = logout && URL.parse(logout.toString());
+            const logoutUrl =
+              url &&
+              url.origin === new URL(settings.OIDC_ISSUER).origin &&
+              !url.username &&
+              !url.password &&
+              !url.hash
+                ? encryptSecret(url.href)
+                : undefined;
             return {
               data: {
                 ...session,
+                nativeLogoutUrl: logoutUrl,
                 staffRevision: proof.revision,
                 expiresAt: new Date(Math.min(session.expiresAt.getTime(), proof.expiresAt.getTime())),
               },

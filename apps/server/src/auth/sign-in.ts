@@ -7,7 +7,7 @@ import { directory } from "../directory";
 import { jwtClaims } from "../directory/claims";
 import { currentPolicy } from "./policy";
 
-type Proof = { userId: string; role: string; revision: string; expiresAt: Date };
+type Proof = { idToken?: string; userId: string; role: string; revision: string; expiresAt: Date };
 // Scope the proof to one redirect callback. Neither account rows nor the
 // browser supply a token for the session hook, even on parallel sign-ins.
 const proofs = new AsyncLocalStorage<{ staff?: Proof }>();
@@ -79,7 +79,7 @@ export async function staffProfile(tokens: { idToken?: string; accessToken?: str
     .from(users)
     .where(and(eq(users.id, link.userId), eq(users.directoryId, sub)));
   if (!user || user.role !== role) return null;
-  request.staff = { userId: user.id, role, revision, expiresAt };
+  request.staff = { userId: user.id, role, revision, expiresAt, idToken: tokens.idToken };
   return {
     sub,
     id: sub,

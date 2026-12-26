@@ -13,7 +13,7 @@ import { useTheme } from "@/lib/theme";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { useAuthConfig } from "@/lib/auth-config";
-import { queryClient } from "@/lib/query";
+import { clearForSignOut } from "@/lib/query";
 import { useT } from "@/i18n";
 import { breadcrumbsFor, NAVIGATION, navMessages } from "@/app/navigation";
 import { useRoleLabel, useStatusLabel } from "@/lib/labels";
@@ -90,9 +90,9 @@ export function AppLayout() {
   }, [ts]);
   const signOut = async () => {
     const result = await authClient.signOut({ disableRedirect: true });
-    queryClient.clear();
+    clearForSignOut();
     if (result.data?.url) submitLogout(result.data.url);
-    else window.location.assign("/sign-in");
+    else window.location.assign("/sign-in?error=logout");
   };
 
   return (
