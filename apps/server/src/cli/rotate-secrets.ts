@@ -5,8 +5,12 @@ import { UsageError, type CliIo } from "./io";
 
 /** Every column with values of `encryptSecret`. */
 const SECRETS: SecretColumn[] = [
-  { table: "settings", column: "value" },
-  { table: "sessions", column: "native_logout_url" },
+  {
+    table: "settings",
+    column: "value",
+    fields: ["apiKeyEncrypted", "botTokenEncrypted", "passwordEncrypted", "tokenEncrypted"],
+  },
+  { table: "sessions", column: "native_logout_url", expires: true },
 ];
 
 /** `cli rotate-secrets`: encrypts stored credentials again with the first key in ENCRYPTION_KEY. */
