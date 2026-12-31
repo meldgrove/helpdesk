@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetConfigForTests } from "../config";
 import { decryptSecret, encryptSecret } from "../core/crypto";
+import { envelope, FORMATS, parseKeys } from "../core/envelope";
 import { putSetting } from "../core/settings";
 import { getDb, getPool } from "../db/client";
 import { createUser, resetDatabase } from "../test/helpers";
@@ -62,6 +63,19 @@ describe("cli rotate-secrets", () => {
     expect(await rotate()).toMatchObject({ code: 0, output: expect.stringContaining("Encrypted again: 0.") });
     useKeys(NEW);
     expect((await sealedValues()).map(decryptSecret).toSorted()).toEqual(plain);
+  });
+
+  it("writes the format earlier releases read, and reads the next one", () => {
+    expect(encryptSecret("secret")).toMatch(/^v1:/);
+    expect(decryptSecret(envelope(FORMATS, "v2").encrypt(parseKeys(OLD), "secret"))).toBe("secret");
+  });
+
+  it("saves a kept credential with the first key", async () => {
+    const kept = { password: encryptSecret("kept") };
+    useKeys(`${NEW},${OLD}`);
+    await putSetting(getDb(), "email", kept);
+    useKeys(NEW);
+    expect(decryptSecret((await sealedValues())[0]!)).toBe("kept");
   });
 
   it("reports what no key opens, and leaves it", async () => {
