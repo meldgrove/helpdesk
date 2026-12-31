@@ -174,7 +174,7 @@ describe("cli settings … email", () => {
       },
       mailersend: { tokenHint: null },
     });
-    expect(JSON.stringify(await stored("email"))).toMatch(/"passwordEncrypted":"v1:/);
+    expect(JSON.stringify(await stored("email"))).toMatch(/"passwordEncrypted":"v2:/);
 
     const shown = await cli(["settings", "show", "email"]);
     expect(shown.stdout).toBe(applied.stdout);
@@ -298,7 +298,7 @@ describe("cli settings … slack", () => {
       url: "http://slack.test/api/auth.test",
       authorization: `Bearer ${SLACK_TOKEN}`,
     });
-    expect(JSON.stringify(await stored("slack"))).toMatch(/"botTokenEncrypted":"v1:/);
+    expect(JSON.stringify(await stored("slack"))).toMatch(/"botTokenEncrypted":"v2:/);
     expect((await cli(["settings", "list"])).stdout).toContain(
       "slack  set         token …9d2b, workspace Example, channel #helpdesk\n",
     );
@@ -352,7 +352,7 @@ describe("cli settings … iam", () => {
     });
     expect(applied).toMatchObject({ code: 0, stderr: "" });
     expect(applied.json()).toEqual({ url: IAM, apiKeyHint: "…8e4f", mapping: MAPPING });
-    expect(JSON.stringify(await stored("iam"))).toMatch(/"apiKeyEncrypted":"v1:/);
+    expect(JSON.stringify(await stored("iam"))).toMatch(/"apiKeyEncrypted":"v2:/);
     expect((await cli(["settings", "show", "iam"])).stdout).toBe(applied.stdout);
     expect((await cli(["settings", "list"])).stdout).toContain(
       `iam    set         ${IAM}, API key …8e4f, 3 fields from the form\n`,

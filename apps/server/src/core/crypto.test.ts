@@ -7,9 +7,7 @@ describe("stored credentials", () => {
   });
 
   it("fail with SecretDecryptionError when damaged or in an unknown format", () => {
-    const [version, iv, tag, ciphertext] = encryptSecret("xoxb-123").split(":");
-    const damaged = [version, iv, tag, Buffer.from("xoxb-999").toString("base64")].join(":");
-    expect(ciphertext).toBeTruthy();
+    const damaged = `${encryptSecret("xoxb-123").slice(0, -8)}AAAAAAAA`;
     expect(() => decryptSecret(damaged)).toThrow(SecretDecryptionError);
     expect(() => decryptSecret("plain-text")).toThrow(SecretDecryptionError);
   });
