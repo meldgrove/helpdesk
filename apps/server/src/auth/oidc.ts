@@ -6,6 +6,7 @@ import * as oidc from "openid-client";
 import { and, eq, gt, lte } from "drizzle-orm";
 import { z } from "zod";
 import { config } from "../config";
+import { acceptedAlgorithm } from "../core/signing";
 import { decryptSecret, encryptSecret, sha256 } from "../core/crypto";
 import { getDb } from "../db/client";
 import { sessions, staffRevisions, users, verifications } from "../db/schema";
@@ -37,8 +38,7 @@ export async function provider() {
   if (!config().IAM_NATIVE) throw new Error("Native IAM disabled");
   const issuer = new URL(OIDC_ISSUER);
   const local = issuer.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(issuer.hostname);
-  const registration = { client_secret: OIDC_CLIENT_SECRET, id_token_signed_response_alg: "RS256" };
-  const client = await oidc.discovery(issuer, OIDC_CLIENT_ID, registration, undefined, {
+  const client = await oidc.discovery(issuer, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, undefined, {
     execute: [...(local ? [oidc.allowInsecureRequests] : []), oidc.enableNonRepudiationChecks],
     timeout: 10,
   });
@@ -147,6 +147,8 @@ async function complete(request: Request, binding: string) {
   if (
     !claims ||
     !tokens.id_token ||
+    // The provider names its algorithm in its metadata; IAM may only use an accepted one.
+    !acceptedAlgorithm(tokens.id_token) ||
     (((Array.isArray(claims.aud) && claims.aud.length > 1) || claims.azp !== undefined) &&
       claims.azp !== config().OIDC_CLIENT_ID)
   )

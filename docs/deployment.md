@@ -174,15 +174,16 @@ docker compose run --rm -T migrate cli settings list
 In a running container, such as a terminal on Coolify, the command is just
 `cli …` (`docker compose exec web cli settings list`).
 
-| Command                                  | What it does                                                                         |
-| ---------------------------------------- | ------------------------------------------------------------------------------------ |
-| `cli settings list [--json]`             | Each setting: `set`, `not set` or `incomplete`, with hints such as `password …a1b2`  |
-| `cli settings show <name>`               | The setting as JSON, as the page reads it: secrets only as hints                     |
-| `cli settings show slack --channels`     | The channels the Slack bot can see, with their IDs                                   |
-| `cli settings apply <name>`              | Saves the JSON body on stdin, as the page's **Save** does; prints what `show` prints |
-| `cli settings test <name>`               | What the page's test button does                                                     |
-| `cli settings test email --to <address>` | Sends a test email to the address                                                    |
-| `cli help`                               | The commands and the setting names                                                   |
+| Command                                  | What it does                                                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `cli settings list [--json]`             | Each setting: `set`, `not set` or `incomplete`, with hints such as `password …a1b2`                           |
+| `cli settings show <name>`               | The setting as JSON, as the page reads it: secrets only as hints                                              |
+| `cli settings show slack --channels`     | The channels the Slack bot can see, with their IDs                                                            |
+| `cli settings apply <name>`              | Saves the JSON body on stdin, as the page's **Save** does; prints what `show` prints                          |
+| `cli settings test <name>`               | What the page's test button does                                                                              |
+| `cli settings test email --to <address>` | Sends a test email to the address                                                                             |
+| `cli rotate-secrets`                     | Encrypts stored credentials again after [changing `ENCRYPTION_KEY`](configuration.md#changing-encryption_key) |
+| `cli help`                               | The commands and the setting names                                                                            |
 
 - Secrets go only in the body on stdin, never in an argument (arguments show
   in `ps` and the shell history). Nothing prints a saved secret.
