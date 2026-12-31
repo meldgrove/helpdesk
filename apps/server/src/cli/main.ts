@@ -5,6 +5,7 @@ import { isFailedQuery } from "../logger";
 import { email } from "./email";
 import { iam } from "./iam";
 import { UsageError, type CliIo } from "./io";
+import { rotateSecretsCommand } from "./rotate-secrets";
 import { settingsCommand, type Setting } from "./settings";
 import { staffCommand } from "./staff";
 import { slack } from "./slack";
@@ -32,6 +33,7 @@ Commands:
   cli settings apply <name> < body.json   save the admin page's JSON body from stdin
   cli settings test <name>                what the page's test button does
   cli settings test email --to <address>  send a test email
+  cli rotate-secrets                      encrypt stored credentials again with the first ENCRYPTION_KEY
   cli help                                this text
 
 Settings (Admin › Integrations):
@@ -92,6 +94,8 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
         return 0;
       case "staff":
         return await staffCommand(rest, io);
+      case "rotate-secrets":
+        return await rotateSecretsCommand(rest, io);
       case "settings":
         return await settingsCommand(rest, io, SETTINGS);
       case undefined:

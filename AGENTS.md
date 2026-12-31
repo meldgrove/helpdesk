@@ -63,6 +63,9 @@ packages/shared/src/  contracts, roles, tickets, form
   the same transaction (`Outbox`). The worker sends them.
 - **Secrets** (SMTP password, MailerSend and Slack tokens) are stored with
   `encryptSecret` and never returned or logged; responses show hints.
+  Name a new column with them in `cli/rotate-secrets.ts`. Keep `core/envelope.ts`,
+  `core/rotate-secrets.ts` and `core/envelope-vectors.json` the same as in the
+  other Meldgrove apps.
 - **Settings** of the Integrations page are saved by functions that the
   routes and `cli settings` both call (`integrations/`,
   `identity/settings.ts`); a new setting gets a module in `cli/` too. The

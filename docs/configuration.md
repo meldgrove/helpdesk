@@ -8,15 +8,36 @@ the IAM connection for ticket requests, the form and the categories are set up i
 
 ## Required
 
-| Variable             | Description                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`       | PostgreSQL connection, e.g. `postgres://helpdesk:secret@db:5432/helpdesk`.                  |
-| `APP_URL`            | The public address, e.g. `https://helpdesk.example.org`. Links in emails use it.            |
-| `AUTH_SECRET`        | Signs sessions; at least 32 characters (`openssl rand -base64 32`).                         |
-| `ENCRYPTION_KEY`     | Encrypts the stored SMTP password and tokens; 32 bytes, base64 (`openssl rand -base64 32`). |
-| `OIDC_ISSUER`        | The sign-in provider's issuer URL, e.g. `https://auth.example.org/realms/acme`.             |
-| `OIDC_CLIENT_ID`     | The client registered there.                                                                |
-| `OIDC_CLIENT_SECRET` | Its secret.                                                                                 |
+| Variable             | Description                                                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`       | PostgreSQL connection, e.g. `postgres://helpdesk:secret@db:5432/helpdesk`.                                                           |
+| `APP_URL`            | The public address, e.g. `https://helpdesk.example.org`. Links in emails use it.                                                     |
+| `AUTH_SECRET`        | Signs sessions; at least 32 characters (`openssl rand -base64 32`).                                                                  |
+| `ENCRYPTION_KEY`     | Encrypts the stored SMTP password and tokens; 32 bytes, base64 (`openssl rand -base64 32`). [Changing it](#changing-encryption_key). |
+| `OIDC_ISSUER`        | The sign-in provider's issuer URL, e.g. `https://auth.example.org/realms/acme`.                                                      |
+| `OIDC_CLIENT_ID`     | The client registered there.                                                                                                         |
+| `OIDC_CLIENT_SECRET` | Its secret.                                                                                                                          |
+
+### Changing ENCRYPTION_KEY
+
+`ENCRYPTION_KEY` takes several keys, separated by commas. The first one
+encrypts, all of them decrypt.
+
+1. Create a key: `openssl rand -base64 32`.
+2. Set `ENCRYPTION_KEY=<new>,<old>` in `.env` and run `docker compose up -d`.
+   `docker compose restart` would keep the old value.
+3. Run `docker compose run --rm -T migrate cli rotate-secrets`. It encrypts
+   every stored credential again. Repeat it until it reports
+   `Encrypted again: 0` and nothing else to do.
+4. Set `ENCRYPTION_KEY=<new>` and run `docker compose up -d` again. Keep the old
+   key for as long as you keep backups made with it.
+
+The command names what cannot be read: enter that secret again. Until
+then, keep the old key.
+
+Stored credentials name the format they were encrypted in
+(`apps/server/src/core/envelope.ts`). When a release changes the algorithm,
+its notes say so; the same command then moves the stored credentials to it.
 
 ## Sign-in and roles
 
