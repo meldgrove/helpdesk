@@ -16,7 +16,10 @@ export function webApp() {
     "/assets/*",
     serveStatic({
       root: relativeRoot,
+      // The .br and .gz files of scripts/precompress.mjs (npm run build).
+      precompressed: true,
       onFound: (_path, c) => {
+        c.header("vary", "Accept-Encoding");
         c.header("cache-control", "public, max-age=31536000, immutable");
       },
     }),

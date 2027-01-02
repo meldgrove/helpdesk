@@ -10,7 +10,7 @@ import { Spinner } from "@meldgrove/ui/spinner";
 import { useT } from "@/i18n";
 import { FilterBar } from "@/modules/tickets/filter-bar";
 import { hasFilters, type TicketFilters } from "@/modules/tickets/filters";
-import { boardQuery } from "./api";
+import { boardQuery } from "./board-query";
 import { BoardView } from "./board-view";
 import { messages } from "./messages";
 

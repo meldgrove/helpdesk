@@ -1,6 +1,8 @@
 import { createRoute, type AnyRoute } from "@tanstack/react-router";
 import { appRoute, requireRole } from "@/routes/app";
-import { SettingsPage } from "./settings-page";
+import { lazyPage } from "@/lib/lazy-page";
+
+const SettingsPage = lazyPage(() => import("./settings-page"), "SettingsPage");
 
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,

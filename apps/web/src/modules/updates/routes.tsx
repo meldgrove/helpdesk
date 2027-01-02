@@ -1,6 +1,8 @@
 import { createRoute, type AnyRoute } from "@tanstack/react-router";
 import { appRoute, requireRole } from "@/routes/app";
-import { UpdatesPage } from "./updates-page";
+import { lazyPage } from "@/lib/lazy-page";
+
+const UpdatesPage = lazyPage(() => import("./updates-page"), "UpdatesPage");
 
 const updatesRoute = createRoute({
   getParentRoute: () => appRoute,

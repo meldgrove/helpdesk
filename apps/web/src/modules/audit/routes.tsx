@@ -1,7 +1,9 @@
 import { createRoute, type AnyRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { appRoute, requireRole } from "@/routes/app";
-import { AuditPage } from "./audit-page";
+import { lazyPage, withPreload } from "@/lib/lazy-page";
+
+const AuditPage = lazyPage(() => import("./audit-page"), "AuditPage");
 
 const auditRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -10,7 +12,7 @@ const auditRoute = createRoute({
   validateSearch: z.object({
     page: z.coerce.number().int().min(1).max(100_000).optional().catch(undefined),
   }),
-  component: function AuditRoute() {
+  component: withPreload(AuditPage, function AuditRoute() {
     const { page } = auditRoute.useSearch();
     const navigate = auditRoute.useNavigate();
     return (
@@ -19,7 +21,7 @@ const auditRoute = createRoute({
         onPage={(next) => void navigate({ search: { page: next > 1 ? next : undefined } })}
       />
     );
-  },
+  }),
 });
 
 export const routes: AnyRoute[] = [auditRoute];

@@ -72,6 +72,10 @@ sudo ./meldgrove install helpdesk
 ```
 
 Choose the port and either bundled PostgreSQL or an empty external database.
+An external PostgreSQL needs the `pg_trgm` extension, which is part of
+PostgreSQL (on some systems in the package `postgresql-contrib`). Helpdesk turns
+it on itself when its user owns the database; otherwise an administrator runs
+`CREATE EXTENSION pg_trgm;` in the database once, before the installation or update.
 The installer shows the redirect URI, asks for OpenID Connect details,
 writes private settings to `.env` and starts the full stack. It enables
 **Stable** updates and tests the private updater from the running app.

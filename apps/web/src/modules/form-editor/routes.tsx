@@ -1,7 +1,9 @@
 import { createRoute, type AnyRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { appRoute, requireRole } from "@/routes/app";
-import { FormEditorPage } from "./form-editor-page";
+import { lazyPage, withPreload } from "@/lib/lazy-page";
+
+const FormEditorPage = lazyPage(() => import("./form-editor-page"), "FormEditorPage");
 
 const formEditorRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -10,7 +12,7 @@ const formEditorRoute = createRoute({
   validateSearch: z.object({
     tab: z.enum(["questions", "categories"]).optional().catch(undefined),
   }),
-  component: function FormEditorRoute() {
+  component: withPreload(FormEditorPage, function FormEditorRoute() {
     const { tab } = formEditorRoute.useSearch();
     const navigate = formEditorRoute.useNavigate();
     return (
@@ -21,7 +23,7 @@ const formEditorRoute = createRoute({
         }
       />
     );
-  },
+  }),
 });
 
 export const routes: AnyRoute[] = [formEditorRoute];

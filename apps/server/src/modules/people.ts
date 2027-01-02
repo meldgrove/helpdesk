@@ -12,6 +12,7 @@ import type { z } from "zod";
 import { getDb } from "../db/client";
 import { auditLog, users } from "../db/schema";
 import { audit } from "../core/audit";
+import { longJson } from "../http/compress";
 import type { AppEnv } from "../http/env";
 import { conflict } from "../http/errors";
 import { queryOf, requireAdmin, requireStaff, requireSuperadmin } from "../http/middleware";
@@ -44,7 +45,7 @@ router.get("/people", async (c) => {
     )
     .orderBy(asc(users.name), asc(users.email))
     .limit(query.scope === "staff" ? 500 : 50);
-  return c.json({
+  return longJson(c, {
     items: rows.map((row) => ({
       id: row.id,
       name: row.name.trim() || row.email,
@@ -83,7 +84,7 @@ router.get("/users", async (c) => {
     lastSignInAt: iso(row.lastSignInAt),
     createdAt: isoRequired(row.createdAt),
   }));
-  return c.json({ items });
+  return longJson(c, { items });
 });
 
 router.get("/directory", async (c) => {
@@ -144,7 +145,7 @@ router.get("/audit", async (c) => {
     getDb().select().from(auditLog).orderBy(desc(auditLog.createdAt)).limit(query.limit).offset(query.offset),
     getDb().select({ value: count() }).from(auditLog),
   ]);
-  return c.json({
+  return longJson(c, {
     items: rows.map((row) => ({
       id: row.id,
       createdAt: isoRequired(row.createdAt),

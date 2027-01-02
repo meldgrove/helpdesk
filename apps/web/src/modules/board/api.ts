@@ -4,25 +4,9 @@ import type { Board, TicketMove, TicketSummary } from "@helpdesk/shared/api/tick
 import type { Status } from "@helpdesk/shared/tickets";
 import { useT } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
-import {
-  isStale,
-  latestRevision,
-  MOVE_KEY,
-  REFRESH_MS,
-  TICKET_WRITES,
-  ticketKeys,
-} from "@/modules/tickets/api";
-import type { TicketFilters } from "@/modules/tickets/filters";
-import { localToday } from "../tickets/display";
+import { isStale, latestRevision, MOVE_KEY, TICKET_WRITES, ticketKeys } from "@/modules/tickets/api";
 import { withRevision } from "./board-state";
 import { messages } from "./messages";
-
-export const boardQuery = (filters: TicketFilters) => ({
-  queryKey: [...ticketKeys.boards, filters] as const,
-  queryFn: () => api.get<Board>("/board", { ...filters, today: filters.view ? localToday() : undefined }),
-  refetchInterval: REFRESH_MS,
-  refetchOnWindowFocus: true,
-});
 
 /** A move on the board: the board as it looks after the move, and the target column's order. */
 export type MoveInput = { ticket: TicketSummary; status: Status; board: Board; order: string[] };

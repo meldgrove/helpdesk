@@ -1,6 +1,13 @@
-import { useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import type { QueryKey } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
   DndContext,
@@ -36,10 +43,12 @@ import { useStatusLabel } from "@/lib/labels";
 import { cn } from "@meldgrove/ui/utils";
 import { useUpdateTicket } from "@/modules/tickets/api";
 import { StatusDot } from "@/modules/tickets/bits";
+import { localToday } from "@/modules/tickets/display";
 import { useCheckBeforeClosing } from "../tickets/checklist";
 import { useMoveTicket } from "./api";
 import { applyMove, columnIds, columnOf, dragOver, dropPosition, type ColumnIds } from "./board-state";
 import { messages } from "./messages";
+import { useCardWindow } from "./use-card-window";
 import { CardSlot, TicketCard, type CardActions } from "./ticket-card";
 
 /**
@@ -89,7 +98,12 @@ function boardKeyboardCoordinates(layout: { current: ColumnIds }): KeyboardCoord
   };
 }
 
-function SortableTicket(props: { ticket: TicketSummary; actions: CardActions }) {
+function SortableTicket(props: {
+  ticket: TicketSummary;
+  actions: CardActions;
+  mine: boolean;
+  today: string;
+}) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: props.ticket.id });
   return (
@@ -102,9 +116,11 @@ function SortableTicket(props: { ticket: TicketSummary; actions: CardActions }) 
       <TicketCard
         ticket={props.ticket}
         actions={props.actions}
+        mine={props.mine}
+        today={props.today}
         linkRef={setActivatorNodeRef}
         // The link stays a link (Enter opens it); the instructions tell how to move it.
-        linkProps={{ "aria-describedby": attributes["aria-describedby"] }}
+        describedBy={attributes["aria-describedby"]}
         placeholder={isDragging}
       />
     </li>
@@ -117,7 +133,12 @@ function Column(props: {
   total: number;
   ids: string[];
   tickets: Map<string, TicketSummary>;
-  actions: (ticket: TicketSummary) => CardActions;
+  actions: CardActions;
+  today: string;
+  /** The viewer. */
+  me: string;
+  /** The card being dragged, in any column. */
+  activeId: string | null;
   /** A dragged card from another column is over this one. */
   target: boolean;
 }) {
@@ -127,6 +148,8 @@ function Column(props: {
   const { setNodeRef, isOver } = useDroppable({ id: props.status });
   const closed = isClosed(props.status);
   const shown = props.ids.length;
+  const visit = useRouterState({ select: (state) => state.location.state.__TSR_key });
+  const cards = useCardWindow(props.ids, props.activeId, `${visit}:${props.status}`);
   return (
     <section
       aria-labelledby={headingId}
@@ -164,7 +187,7 @@ function Column(props: {
           <p className="text-muted-foreground text-xs">{t("showing", { shown, total: props.total })}</p>
         ) : null}
       </header>
-      <SortableContext id={props.status} items={props.ids} strategy={verticalListSortingStrategy}>
+      <SortableContext id={props.status} items={cards.shown} strategy={verticalListSortingStrategy}>
         <ol
           ref={setNodeRef}
           className={cn(
@@ -173,12 +196,28 @@ function Column(props: {
           )}
         >
           {props.ids.length === 0 ? <CardSlot>{t("emptyColumn")}</CardSlot> : null}
-          {props.ids.map((id) => {
+          {cards.shown.map((id) => {
             const ticket = props.tickets.get(id);
             return ticket ? (
-              <SortableTicket key={id} ticket={ticket} actions={props.actions(ticket)} />
+              <SortableTicket
+                key={id}
+                ticket={ticket}
+                actions={props.actions}
+                mine={ticket.assignee?.id === props.me}
+                today={props.today}
+              />
             ) : null;
           })}
+          {cards.more ? (
+            // Starts 800 px above the end of the cards, so more load well before the last one
+            // is in view. On phones it also fills the rest of a column next to a longer one.
+            <li aria-hidden className="relative flex-1">
+              <span
+                ref={cards.endRef}
+                className="pointer-events-none absolute inset-x-0 -top-[800px] bottom-0"
+              />
+            </li>
+          ) : null}
         </ol>
       </SortableContext>
     </section>
@@ -245,23 +284,24 @@ export function BoardView({
       );
   };
 
-  const actions = (ticket: TicketSummary): CardActions => ({
-    onMove: (status) => {
-      moveTo(ticket, status, "end");
-    },
-    onAssignToMe:
-      ticket.assignee?.id === me.id
-        ? undefined
-        : () =>
-            update.mutate(
-              {
-                number: ticket.number,
-                revision: ticket.revision,
-                change: { assignee: { id: me.id, name: me.name, email: me.email } },
-              },
-              { onSuccess: () => toast.success(t("assignedToYou", { number: ticket.number })) },
-            ),
+  const assignToMe = (ticket: TicketSummary) =>
+    update.mutate(
+      {
+        number: ticket.number,
+        revision: ticket.revision,
+        change: { assignee: { id: me.id, name: me.name, email: me.email } },
+      },
+      { onSuccess: () => toast.success(t("assignedToYou", { number: ticket.number })) },
+    );
+  // The cards keep one object; it calls the functions of the latest render.
+  const latest = useRef({ moveTo, assignToMe });
+  useLayoutEffect(() => {
+    latest.current = { moveTo, assignToMe };
   });
+  const [actions] = useState<CardActions>(() => ({
+    onMove: (ticket, status) => latest.current.moveTo(ticket, status, "end"),
+    onAssignToMe: (ticket) => latest.current.assignToMe(ticket),
+  }));
 
   const placeOf = (map: ColumnIds, id: string) => {
     const status = columnOf(map, id);
@@ -318,6 +358,7 @@ export function BoardView({
     moveTo(ticket, position.status, position.index);
   };
 
+  const today = localToday();
   const active = activeId ? tickets.get(activeId) : undefined;
   return (
     <DndContext
@@ -347,15 +388,18 @@ export function BoardView({
               status={status}
               total={totals[status] ?? 0}
               ids={ids[status]}
+              activeId={activeId}
               target={active !== undefined && active.status !== status && ids[status].includes(active.id)}
               tickets={tickets}
               actions={actions}
+              me={me.id}
+              today={today}
             />
           ))}
         </div>
       </div>
       {closing.dialog}
-      <DragOverlay>{active ? <TicketCard ticket={active} overlay /> : null}</DragOverlay>
+      <DragOverlay>{active ? <TicketCard ticket={active} today={today} overlay /> : null}</DragOverlay>
     </DndContext>
   );
 }

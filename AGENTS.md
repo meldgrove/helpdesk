@@ -35,7 +35,7 @@ apps/server/src/
   db/schema/       Drizzle schema (auth.ts, app.ts); db/client.ts, db/migrate.ts
   auth/            Better Auth, session → principal
   directory/       roles from the Keycloak Admin API or one group claim, or reviewed local assignments
-  tickets/         ticket writes (service.ts), reads (queries.ts), stored answers
+  tickets/         ticket writes (service.ts), reads (queries.ts), text search, board order, stored answers
   notifications/   outbox (enqueue.ts), templates, transports, delivery
   attachments/     file storage on disk
   worker/          delivery loop and scheduled jobs

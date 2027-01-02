@@ -44,6 +44,7 @@ import {
   unassignedReplyPost,
   type TicketFacts,
 } from "../notifications/templates";
+import { changedRanks } from "./board-order";
 import { fileAnswerIds, storedAnswers, type StoredAnswer } from "./answers";
 
 type TicketRow = typeof tickets.$inferSelect;
@@ -274,21 +275,6 @@ export async function createByStaff(
         ? await assignable(tx, input.assigneeId)
         : await defaultAssignee(tx, category);
       const files = await lockUploads(tx, input.attachmentIds ?? [], actor.id);
-      const [ticket] = await tx
-        .insert(tickets)
-        .values({
-          title: input.title,
-          urgency: input.urgency ?? "normal",
-          categoryId: category.id,
-          requesterId: requester.id,
-          assigneeId: assignee?.id ?? null,
-          createdById: actor.id,
-          source: "staff",
-          checklist: await initialChecklist(tx, category.id),
-          submissionKey: input.submissionKey,
-        })
-        .returning();
-      await linkUploads(tx, files, { ticketId: ticket!.id });
       const answers: StoredAnswer[] = [];
       if (input.description) {
         answers.push({
@@ -308,7 +294,22 @@ export async function createByStaff(
           attachmentIds: files.map((file) => file.id),
         });
       }
-      await tx.update(tickets).set({ answers }).where(eq(tickets.id, ticket!.id));
+      const [ticket] = await tx
+        .insert(tickets)
+        .values({
+          title: input.title,
+          urgency: input.urgency ?? "normal",
+          categoryId: category.id,
+          requesterId: requester.id,
+          assigneeId: assignee?.id ?? null,
+          createdById: actor.id,
+          source: "staff",
+          answers,
+          checklist: await initialChecklist(tx, category.id),
+          submissionKey: input.submissionKey,
+        })
+        .returning();
+      await linkUploads(tx, files, { ticketId: ticket!.id });
       await recordEvents(tx, ticket!.id, actor.id, [["created", { source: "staff" }]]);
       if (assignee) {
         // Chosen by staff, or the category's default (assigned by no one).
@@ -456,6 +457,13 @@ export async function updateTicket(
  */
 export async function moveTicket(actor: UserPrincipal, number: number, move: TicketMove): Promise<number> {
   return getDb().transaction(async (tx) => {
+    // Closed columns are sorted by closing time, not by rank.
+    const ranked = !isClosed(move.status);
+    // One move into a column at a time, before the ticket's lock: each reads the ranks the last one wrote.
+    if (ranked)
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext('helpdesk.board'), hashtext(${move.status}))`,
+      );
     const ticket = await lockTicket(tx, number);
     let revision = ticket.revision;
     if (move.status !== ticket.status) {
@@ -464,16 +472,24 @@ export async function moveTicket(actor: UserPrincipal, number: number, move: Tic
       await changeStatus(tx, ticket, move.status, change);
       revision = await saveChange(tx, ticket, actor, change);
     }
-    const order = move.order.includes(ticket.id) ? move.order : [...move.order, ticket.id];
-    if (order.length > 0) {
-      const values = sql.join(
-        order.map((id, index) => sql`(${id}::uuid, ${index + 1}::double precision)`),
-        sql`, `,
-      );
-      await tx.execute(sql`
-        update ${tickets} set board_rank = ranks.rank
-        from (values ${values}) as ranks(id, rank)
-        where ${tickets.id} = ranks.id and ${tickets.status} = ${move.status}`);
+    if (ranked) {
+      const order = move.order.map((id) => id.toLowerCase());
+      if (!order.includes(ticket.id)) order.push(ticket.id);
+      const column = await tx
+        .select({ id: tickets.id, rank: tickets.boardRank })
+        .from(tickets)
+        .where(eq(tickets.status, move.status));
+      const ranks = changedRanks(order, new Map(column.map(({ id, rank }) => [id, rank])), ticket.id);
+      if (ranks.size > 0) {
+        const values = sql.join(
+          [...ranks].map(([id, rank]) => sql`(${id}::uuid, ${rank}::double precision)`),
+          sql`, `,
+        );
+        await tx.execute(sql`
+          update ${tickets} set board_rank = ranks.rank
+          from (values ${values}) as ranks(id, rank)
+          where ${tickets.id} = ranks.id and ${tickets.status} = ${move.status}`);
+      }
     }
     return revision;
   });

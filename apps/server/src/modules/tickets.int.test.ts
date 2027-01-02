@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rename, rmdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { asc, eq } from "drizzle-orm";
+import { gunzipSync } from "node:zlib";
+import { asc, eq, sql } from "drizzle-orm";
 import { DEFAULT_FORM, formDefinitionSchema } from "@helpdesk/shared/form";
 import { getDb } from "../db/client";
 import { attachments, categories, notifications, ticketEvents, tickets, users } from "../db/schema";
@@ -482,6 +483,25 @@ describe("working on tickets", () => {
     expect(list.body.total).toBe(3);
   });
 
+  it("keeps an order both people can get when they move cards at the same time", async () => {
+    for (const title of ["A", "B", "C", "D"]) await submit({ title });
+    const ids = Object.fromEntries(
+      await Promise.all([1, 2, 3, 4].map(async (number) => [number, await ticket(number)] as const)),
+    );
+    const move = (number: number, order: number[]) =>
+      request("POST", `/api/v1/tickets/${number}/move`, {
+        userId: operator.id,
+        body: { revision: ids[number]!.revision, status: "new", order: order.map((n) => ids[n]!.id) },
+      });
+    for (let round = 0; round < 5; round++) {
+      const answers = await Promise.all([move(2, [2, 1, 3, 4]), move(4, [1, 2, 4, 3])]);
+      expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
+      const ranks = await getDb().select({ rank: tickets.boardRank }).from(tickets);
+      const set = ranks.map(({ rank }) => rank).filter((rank) => rank !== null);
+      expect(new Set(set).size).toBe(set.length);
+    }
+  });
+
   it("lets staff record a request for someone", async () => {
     await setUpIntegrations(getDb());
     const created = await request("POST", "/api/v1/tickets", {
@@ -799,6 +819,74 @@ describe("Staff workflows", () => {
     expect((await ticket(2)).links).toEqual([]);
     expect((await ticket(2)).revision).toBe(3);
   });
+  it("finds text in answers as people wrote it, not the stored JSON around it", async () => {
+    await submit({ title: "Path", description: 'The "blue" one\nC:\\temp\\new 100%' });
+    await submit({ title: "Other", description: "Nothing here" });
+    const found = async (q: string) =>
+      (await call(operator, `/tickets?scope=answers&q=${encodeURIComponent(q)}`)).body.items.map(
+        (ticket: { title: string }) => ticket.title,
+      );
+    for (const q of ['"BLUE"', "one\nC:", "temp\\new", "100%", "e"]) expect(await found(q)).toContain("Path");
+    // Keys and escapes of the stored JSON.
+    for (const q of ["questionId", "attachmentIds", "long_text", '\\"blue', "\\nC"])
+      expect(await found(q)).toEqual([]);
+  });
+
+  it("counts every match of a search, also on a page after the last one", async () => {
+    for (const title of ["Lamp one", "Lamp two", "Lamp three"]) await submit({ title });
+    const page = async (offset: number) =>
+      (await call(operator, `/tickets?q=lamp&sort=number&limit=2&offset=${offset}`)).body;
+    expect(await page(0)).toMatchObject({
+      total: 3,
+      items: [{ title: "Lamp three" }, { title: "Lamp two" }],
+    });
+    expect(await page(2)).toMatchObject({ total: 3, items: [{ title: "Lamp one" }] });
+    expect(await page(10)).toEqual({ total: 3, items: [] });
+  });
+
+  it("counts a whole board column when it shows only a part of it", async () => {
+    await submit();
+    await getDb().execute(sql`
+      insert into tickets (title, source, status, created_at, closed_at)
+      select 'Open ' || n, 'form', 'in_progress', now() - n * interval '1 minute', null from generate_series(1, 301) n
+      union all
+      select 'Closed ' || n, 'form', 'done', now(), now() - n * interval '1 minute' from generate_series(1, 51) n
+      union all
+      select 'Old', 'form', 'done', now(), now() - interval '15 days'`);
+    const { columns } = (await call(operator, "/board")).body;
+    const column = (status: string) =>
+      columns.find((candidate: { status: string }) => candidate.status === status);
+    expect(columns).toHaveLength(6);
+    expect(column("cancelled")).toEqual({ status: "cancelled", tickets: [], total: 0 });
+    expect(column("in_progress").total).toBe(301);
+    expect(column("in_progress").tickets).toHaveLength(300);
+    expect(column("in_progress").tickets[0].title).toBe("Open 301"); // oldest first
+    expect(column("done").total).toBe(51);
+    expect(column("done").tickets).toHaveLength(50);
+    expect(column("done").tickets[0].title).toBe("Closed 1"); // closed last first
+  });
+
+  it("compresses long answers only, and only for browsers that accept it", async () => {
+    for (let n = 0; n < 8; n++) await submit({ title: `Ticket ${n}` });
+    const app = createApp();
+    const get = (path: string, encoding: string) =>
+      app.request("/api/v1" + path, {
+        headers: { "x-test-user": operator.id, "accept-encoding": encoding },
+      });
+    const plain = await get("/board", "identity");
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(plain.headers.get("vary")).toContain("Accept-Encoding");
+    expect((await get("/board", "gzip;q=0")).headers.get("content-encoding")).toBeNull();
+    const long = await get("/board", "gzip, br");
+    expect(long.headers.get("content-encoding")).toBe("gzip");
+    expect(long.headers.get("cache-control")).toBe("private, no-store");
+    const unzipped = gunzipSync(Buffer.from(await long.arrayBuffer())).toString();
+    expect(JSON.parse(unzipped)).toEqual(await plain.json());
+    const short = await get("/me", "gzip");
+    expect(short.headers.get("content-encoding")).toBeNull();
+    expect(await short.json()).toMatchObject({ id: operator.id });
+  });
+
   it("searches visible answer text, public replies and notes with literal wildcards", async () => {
     await submit({ description: "Drive 10%_full" });
     await call(operator, "/tickets/1/messages", { visibility: "internal", body: "Secret reference" });

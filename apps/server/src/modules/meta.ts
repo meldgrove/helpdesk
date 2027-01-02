@@ -19,7 +19,10 @@ router.get("/auth-config", (c) => {
 });
 
 async function me(principal: UserPrincipal): Promise<Me> {
-  const slack = await getStoredSlack(getDb());
+  const [slack, iam] = await Promise.all([
+    getStoredSlack(getDb()),
+    isStaff(principal.role) ? getStoredIam(getDb()) : null,
+  ]);
   return {
     id: principal.id,
     email: principal.email,
@@ -28,7 +31,7 @@ async function me(principal: UserPrincipal): Promise<Me> {
     image: principal.image,
     notifyVia: principal.notifyVia,
     slackAvailable: Boolean(slack.botTokenEncrypted),
-    identityRequests: isStaff(principal.role) && iamConfigured(await getStoredIam(getDb())),
+    identityRequests: iam !== null && iamConfigured(iam),
   };
 }
 

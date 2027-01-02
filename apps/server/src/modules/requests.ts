@@ -5,6 +5,7 @@ import {
   requestListQuerySchema,
 } from "@helpdesk/shared/api/tickets";
 import { getDb } from "../db/client";
+import { longJson } from "../http/compress";
 import type { AppEnv } from "../http/env";
 import { notFound } from "../http/errors";
 import { jsonBody, numberParam, queryOf, requireUser } from "../http/middleware";
@@ -21,7 +22,7 @@ router.post("/requests", async (c) => {
 
 router.get("/requests", async (c) => {
   const actor = requireUser(c);
-  return c.json(await listRequests(getDb(), actor.id, queryOf(c, requestListQuerySchema)));
+  return longJson(c, await listRequests(getDb(), actor.id, queryOf(c, requestListQuerySchema)));
 });
 
 async function detail(requesterId: string, number: number) {
@@ -32,7 +33,7 @@ async function detail(requesterId: string, number: number) {
 
 router.get("/requests/:number", async (c) => {
   const actor = requireUser(c);
-  return c.json(await detail(actor.id, numberParam(c)));
+  return longJson(c, await detail(actor.id, numberParam(c)));
 });
 
 router.post("/requests/:number/messages", async (c) => {

@@ -1,4 +1,18 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  between,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
   Answer,
@@ -40,6 +54,7 @@ import { toAttachment } from "../attachments/storage";
 import type { UserPrincipal } from "../auth/principal";
 import { iso, isoRequired } from "../modules/util";
 import { identityRequestsOf } from "../identity/service";
+import { matchesText } from "./search";
 
 const requesters = alias(users, "requester");
 const assignees = alias(users, "assignee");
@@ -50,8 +65,30 @@ const CLOSED_LIMIT = 50;
 
 const messageCount = sql<number>`(select count(*) from ${ticketMessages} where ${ticketMessages.ticketId} = ${tickets.id})::int`;
 
+// Built once: making them for every ticket took longer than loading the board.
+const storedStatus = statusSchema.catch("new");
+const storedUrgency = urgencySchema.catch("normal");
+
+/** What a card or list row shows. Not the answers: they are most of a ticket's size. */
+const summaryTicket = {
+  id: tickets.id,
+  number: tickets.number,
+  title: tickets.title,
+  status: tickets.status,
+  urgency: tickets.urgency,
+  categoryId: tickets.categoryId,
+  requesterId: tickets.requesterId,
+  assigneeId: tickets.assigneeId,
+  dueDate: tickets.dueDate,
+  createdAt: tickets.createdAt,
+  updatedAt: tickets.updatedAt,
+  closedAt: tickets.closedAt,
+  revision: tickets.revision,
+  checklist: tickets.checklist,
+};
+
 const summaryColumns = {
-  ticket: tickets,
+  ticket: summaryTicket,
   categoryName: categories.name,
   requesterName: requesters.name,
   requesterEmail: requesters.email,
@@ -61,7 +98,7 @@ const summaryColumns = {
 };
 
 type SummaryRow = {
-  ticket: typeof tickets.$inferSelect;
+  ticket: Pick<typeof tickets.$inferSelect, keyof typeof summaryTicket>;
   categoryName: string | null;
   requesterName: string | null;
   requesterEmail: string | null;
@@ -81,8 +118,8 @@ function toSummary(row: SummaryRow): TicketSummary {
     id: ticket.id,
     number: ticket.number,
     title: ticket.title,
-    status: statusSchema.catch("new").parse(ticket.status),
-    urgency: urgencySchema.catch("normal").parse(ticket.urgency),
+    status: storedStatus.parse(ticket.status),
+    urgency: storedUrgency.parse(ticket.urgency),
     category:
       ticket.categoryId && row.categoryName ? { id: ticket.categoryId, name: row.categoryName } : null,
     requester: ref(ticket.requesterId, row.requesterName, row.requesterEmail),
@@ -104,25 +141,34 @@ function toSummary(row: SummaryRow): TicketSummary {
   };
 }
 
-function baseSummaryQuery(db: DbOrTx) {
+function baseSummaryQuery<T extends Record<string, SQL.Aliased>>(db: DbOrTx, extra: T) {
   return db
-    .select(summaryColumns)
+    .select({ ...summaryColumns, ...extra })
     .from(tickets)
     .leftJoin(categories, eq(categories.id, tickets.categoryId))
     .leftJoin(requesters, eq(requesters.id, tickets.requesterId))
     .leftJoin(assignees, eq(assignees.id, tickets.assigneeId));
 }
 
-const openTickets = sql`${tickets.status} not in ('done','cancelled')`;
+const openTickets = inArray(
+  tickets.status,
+  STATUSES.filter((status) => !CLOSED_STATUSES.includes(status)),
+);
+const closedTickets = inArray(tickets.status, [...CLOSED_STATUSES]);
+
 function viewConditions(userId: string, today?: string) {
   const mine = eq(tickets.assigneeId, userId);
   const overdue = sql`${tickets.dueDate} < ${today ?? sql`current_date`}`;
   const unanswered = sql`(select ${ticketMessages.fromRequester} from ${ticketMessages}
    where ${ticketMessages.ticketId}=${tickets.id} and ${ticketMessages.visibility}='public'
    order by ${ticketMessages.createdAt} desc limit 1)`;
-  const mentioned = sql`exists(select 1 from ${mentions} join ${ticketMessages} on ${ticketMessages.id}=${mentions.messageId}
-   where ${ticketMessages.ticketId}=${tickets.id} and ${mentions.userId}=${userId} and ${mentions.readAt} is null)`;
+  // An array, not a join or `exists`: PostgreSQL looks these few tickets up by
+  // id and combines them with the open ones, instead of reading every ticket.
+  const mentioned = sql`${tickets.id} = any(array(select ${ticketMessages.ticketId} from ${mentions}
+   join ${ticketMessages} on ${ticketMessages.id}=${mentions.messageId}
+   where ${mentions.userId}=${userId} and ${mentions.readAt} is null))`;
   return {
+    mentioned,
     mine: and(openTickets, mine)!,
     unassigned: and(openTickets, isNull(tickets.assigneeId))!,
     overdue: and(openTickets, overdue)!,
@@ -141,7 +187,8 @@ export async function viewCounts(db: DbOrTx, userId: string, today?: string): Pr
       unassigned: total(conditions.unassigned),
       overdue: total(conditions.overdue),
     })
-    .from(tickets);
+    .from(tickets)
+    .where(or(openTickets, conditions.mentioned));
   return counts!;
 }
 
@@ -155,59 +202,57 @@ function filters(query: BoardQuery, viewer: UserPrincipal): SQL[] {
   else if (query.assignee === "none") where.push(isNull(tickets.assigneeId));
   else if (query.assignee) where.push(eq(tickets.assigneeId, query.assignee));
   const q = query.q?.trim();
-  if (q) {
-    const number = /^#?(\d{1,9})$/.exec(q)?.[1];
-    const pattern = `%${q.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
-    const fields = or(
-      ilike(tickets.title, pattern),
-      ilike(requesters.name, pattern),
-      ilike(requesters.email, pattern),
-      ...(number ? [eq(tickets.number, Number(number))] : []),
-    )!;
-    const answers = sql`exists(select 1 from jsonb_array_elements(${tickets.answers}) a
-      left join lateral jsonb_array_elements_text(a->'display') d(value) on true
-      where a->>'label' ilike ${pattern} or d.value ilike ${pattern})`;
-    const messages = sql`exists(select 1 from ${ticketMessages}
-      where ${ticketMessages.ticketId}=${tickets.id}
-      ${query.scope === "notes" ? sql`and ${ticketMessages.visibility}='internal'` : query.scope === "replies" ? sql`and ${ticketMessages.visibility}='public'` : sql.empty()}
-      and ${ticketMessages.body} ilike ${pattern})`;
-    if (!query.scope) where.push(or(fields, answers, messages)!);
-    else if (query.scope === "ticket") where.push(fields);
-    else if (query.scope === "answers") where.push(answers);
-    else where.push(messages);
-  }
+  if (q) where.push(matchesText(q, query.scope));
   return where;
 }
 
-const boardOrder = [sql`${tickets.boardRank} asc nulls last`, asc(tickets.createdAt)];
+/**
+ * The matching tickets' ids, each with its place in its group and the group's
+ * size. One pass over the matches gives both the rows to load and the total.
+ */
+function ranked(db: DbOrTx, where: SQL | undefined, order: SQL[], partition?: SQL) {
+  const by = partition ? sql`partition by ${partition}` : sql.empty();
+  return db
+    .select({
+      id: sql<string>`${tickets.id}`.as("ranked_id"),
+      place: sql<number>`row_number() over (${by} order by ${sql.join(order, sql`, `)})`.as("place"),
+      total: sql<number>`(count(*) over (${by}))::int`.as("total"),
+    })
+    .from(tickets)
+    .where(where)
+    .as("ranked");
+}
+
+/** Closed columns: closed last first. Open ones: as arranged, then oldest first. */
+const boardOrder = [
+  sql`case when ${closedTickets} then ${tickets.closedAt} end desc`,
+  sql`${tickets.boardRank} asc nulls last`,
+  asc(tickets.createdAt),
+];
 
 /** The board: one column per status; done and cancelled show recently closed tickets only. */
 export async function loadBoard(db: DbOrTx, query: BoardQuery, viewer: UserPrincipal): Promise<Board> {
-  const shared = filters(query, viewer);
   const closedSince = new Date(Date.now() - BOARD_CLOSED_DAYS * 24 * 60 * 60_000);
-  const columns = await Promise.all(
-    STATUSES.map(async (status) => {
-      const closed = CLOSED_STATUSES.includes(status);
-      const where = and(
-        eq(tickets.status, status),
-        ...(closed && query.view !== "attention" ? [gte(tickets.closedAt, closedSince)] : []),
-        ...shared,
-      );
-      const [rows, [total]] = await Promise.all([
-        baseSummaryQuery(db)
-          .where(where)
-          .orderBy(...(closed ? [desc(tickets.closedAt)] : boardOrder))
-          .limit(closed ? CLOSED_LIMIT : OPEN_LIMIT),
-        db
-          .select({ value: count() })
-          .from(tickets)
-          .leftJoin(requesters, eq(requesters.id, tickets.requesterId))
-          .where(where),
-      ]);
-      return { status, tickets: rows.map(toSummary), total: total?.value ?? 0 };
+  const shown =
+    query.view === "attention"
+      ? undefined
+      : or(openTickets, and(closedTickets, gte(tickets.closedAt, closedSince)));
+  const places = ranked(db, and(shown, ...filters(query, viewer)), boardOrder, sql`${tickets.status}`);
+  const rows = await baseSummaryQuery(db, { total: places.total })
+    .innerJoin(places, eq(places.id, tickets.id))
+    .where(
+      lte(
+        places.place,
+        sql`case when ${closedTickets} then ${CLOSED_LIMIT}::int else ${OPEN_LIMIT}::int end`,
+      ),
+    )
+    .orderBy(asc(places.place));
+  return {
+    columns: STATUSES.map((status) => {
+      const column = rows.filter((row) => row.ticket.status === status);
+      return { status, tickets: column.map(toSummary), total: column[0]?.total ?? 0 };
     }),
-  );
-  return { columns };
+  };
 }
 
 const URGENCY_ORDER = sql`case ${tickets.urgency} when 'very_urgent' then 0 when 'urgent' then 1 when 'normal' then 2 else 3 end`;
@@ -220,7 +265,7 @@ export async function listTickets(
   const where = filters(query, viewer);
   const status = query.status ?? (query.view === "attention" ? "all" : "open");
   if (status === "open") where.push(openTickets);
-  else if (status === "closed") where.push(inArray(tickets.status, [...CLOSED_STATUSES]));
+  else if (status === "closed") where.push(closedTickets);
   else if (status !== "all") where.push(eq(tickets.status, status));
   const order =
     query.sort === "created"
@@ -230,19 +275,33 @@ export async function listTickets(
         : query.sort === "urgency"
           ? [URGENCY_ORDER, desc(tickets.updatedAt)]
           : [desc(tickets.updatedAt)];
-  const [rows, [total]] = await Promise.all([
-    baseSummaryQuery(db)
+  const countAll = async () => {
+    const [total] = await db
+      .select({ value: count() })
+      .from(tickets)
+      .where(and(...where));
+    return total?.value ?? 0;
+  };
+  if (query.q?.trim()) {
+    // A search costs more than sorting what it finds: run it once.
+    const places = ranked(db, and(...where), order);
+    const rows = await baseSummaryQuery(db, { total: places.total })
+      .innerJoin(places, eq(places.id, tickets.id))
+      .where(between(places.place, query.offset + 1, query.offset + query.limit))
+      .orderBy(asc(places.place));
+    // A page after the last one has no row that carries the total.
+    const total = rows[0]?.total ?? (query.offset > 0 ? await countAll() : 0);
+    return { items: rows.map(toSummary), total };
+  }
+  const [rows, total] = await Promise.all([
+    baseSummaryQuery(db, {})
       .where(and(...where))
       .orderBy(...order)
       .limit(query.limit)
       .offset(query.offset),
-    db
-      .select({ value: count() })
-      .from(tickets)
-      .leftJoin(requesters, eq(requesters.id, tickets.requesterId))
-      .where(and(...where)),
+    countAll(),
   ]);
-  return { items: rows.map(toSummary), total: total?.value ?? 0 };
+  return { items: rows.map(toSummary), total };
 }
 
 async function attachmentsOf(db: DbOrTx, ticketId: string) {
@@ -270,13 +329,8 @@ function answersWithFiles(
   }));
 }
 
-async function messagesOf(
-  db: DbOrTx,
-  ticketId: string,
-  files: (typeof attachments.$inferSelect)[],
-  onlyPublic: boolean,
-): Promise<Message[]> {
-  const rows = await db
+function messagesOf(db: DbOrTx, ticketId: string, onlyPublic: boolean) {
+  return db
     .select({ message: ticketMessages, name: users.name, email: users.email })
     .from(ticketMessages)
     .leftJoin(users, eq(users.id, ticketMessages.authorId))
@@ -287,6 +341,12 @@ async function messagesOf(
       ),
     )
     .orderBy(asc(ticketMessages.createdAt));
+}
+
+function messagesWithFiles(
+  rows: Awaited<ReturnType<typeof messagesOf>>,
+  files: (typeof attachments.$inferSelect)[],
+): Message[] {
   return rows.map(({ message, name, email }) => ({
     id: message.id,
     author: ref(message.authorId, name, email),
@@ -307,6 +367,7 @@ export async function loadTicketDetail(
   const [row] = await db
     .select({
       ...summaryColumns,
+      ticket: tickets,
       creatorName: creators.name,
       creatorEmail: creators.email,
       version: formVersions.version,
@@ -320,9 +381,9 @@ export async function loadTicketDetail(
     .where(eq(tickets.number, number));
   if (!row) return null;
   const ticket = row.ticket;
-  const files = await attachmentsOf(db, ticket.id);
-  const [messages, eventRows, identity, links, unread] = await Promise.all([
-    messagesOf(db, ticket.id, files, false),
+  const [files, messages, eventRows, identity, links, unread] = await Promise.all([
+    attachmentsOf(db, ticket.id),
+    messagesOf(db, ticket.id, false),
     db
       .select({ event: ticketEvents, name: users.name, email: users.email })
       .from(ticketEvents)
@@ -374,7 +435,7 @@ export async function loadTicketDetail(
     createdBy: ref(ticket.createdById, row.creatorName, row.creatorEmail),
     formVersion: row.version ?? null,
     answers: answersWithFiles(ticket, files),
-    messages,
+    messages: messagesWithFiles(messages, files),
     events,
     identityRequests: identity,
     checklist: ticket.checklist,
@@ -395,15 +456,11 @@ export async function listRequests(
 ): Promise<{ items: RequestSummary[]; total: number }> {
   const where = and(
     eq(tickets.requesterId, requesterId),
-    query.status === "open"
-      ? sql`${tickets.status} not in ('done', 'cancelled')`
-      : query.status === "closed"
-        ? inArray(tickets.status, [...CLOSED_STATUSES])
-        : undefined,
+    query.status === "open" ? openTickets : query.status === "closed" ? closedTickets : undefined,
   );
   const [rows, [total]] = await Promise.all([
     db
-      .select({ ticket: tickets, categoryName: categories.name })
+      .select({ ticket: summaryTicket, categoryName: categories.name })
       .from(tickets)
       .leftJoin(categories, eq(categories.id, tickets.categoryId))
       .where(where)
@@ -418,12 +475,12 @@ export async function listRequests(
   };
 }
 
-function requestSummary(ticket: typeof tickets.$inferSelect, categoryName: string | null): RequestSummary {
+function requestSummary(ticket: SummaryRow["ticket"], categoryName: string | null): RequestSummary {
   return {
     id: ticket.id,
     number: ticket.number,
     title: ticket.title,
-    status: statusSchema.catch("new").parse(ticket.status),
+    status: storedStatus.parse(ticket.status),
     category: categoryName,
     createdAt: isoRequired(ticket.createdAt),
     updatedAt: isoRequired(ticket.updatedAt),
@@ -451,16 +508,18 @@ export async function loadRequestDetail(
   if (!row) return null;
   const ticket = row.ticket;
   // Files of internal notes stay out: messages are public ones only, and answers name their own files.
-  const files = await attachmentsOf(db, ticket.id);
-  const messages = await messagesOf(db, ticket.id, files, true);
-  const status = statusSchema.catch("new").parse(ticket.status) as Status;
+  const [files, messages] = await Promise.all([
+    attachmentsOf(db, ticket.id),
+    messagesOf(db, ticket.id, true),
+  ]);
+  const status = storedStatus.parse(ticket.status) as Status;
   const canReply = requesterCanReply({ status, closedAt: ticket.closedAt });
   return {
     ...requestSummary(ticket, row.categoryName),
-    urgency: urgencySchema.catch("normal").parse(ticket.urgency),
+    urgency: storedUrgency.parse(ticket.urgency),
     assigneeName: ticket.assigneeId ? row.assigneeName?.trim() || row.assigneeEmail || null : null,
     answers: answersWithFiles(ticket, files),
-    messages,
+    messages: messagesWithFiles(messages, files),
     canReply,
     replyReopens: canReply && status === "done",
   };

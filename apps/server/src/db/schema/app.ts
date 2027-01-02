@@ -100,10 +100,13 @@ export const tickets = pgTable(
     ...timestamps,
   },
   (table) => [
-    index("idx_tickets_status").on(table.status, table.boardRank),
+    index("idx_tickets_status_closed").on(table.status, table.closedAt),
     index("idx_tickets_requester").on(table.requesterId, table.createdAt),
     index("idx_tickets_assignee").on(table.assigneeId),
     index("idx_tickets_updated").on(table.updatedAt),
+    // Text search (`ilike '%…%'`, tickets/search.ts) through pg_trgm.
+    index("idx_tickets_title_search").using("gin", table.title.op("gin_trgm_ops")),
+    index("idx_tickets_answers_search").using("gin", sql`(${table.answers}::text) gin_trgm_ops`),
   ],
 );
 
@@ -122,7 +125,10 @@ export const ticketMessages = pgTable(
     body: text("body").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("idx_ticket_messages_ticket").on(table.ticketId, table.createdAt)],
+  (table) => [
+    index("idx_ticket_messages_ticket").on(table.ticketId, table.createdAt),
+    index("idx_ticket_messages_body_search").using("gin", table.body.op("gin_trgm_ops")),
+  ],
 );
 
 /** What happened to a ticket: status, assignment and field changes. */
