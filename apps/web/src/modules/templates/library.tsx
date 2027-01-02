@@ -6,6 +6,7 @@ import {
   type Template,
   type TemplateDefinition,
 } from "@helpdesk/shared/api/templates";
+import type { Form } from "@helpdesk/shared/api/form";
 import { Button } from "@meldgrove/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@meldgrove/ui/card";
 import {
@@ -22,6 +23,7 @@ import { Input } from "@meldgrove/ui/input";
 import { NativeSelect, NativeSelectOption } from "@meldgrove/ui/native-select";
 import { Textarea } from "@meldgrove/ui/textarea";
 import { LoadingState, ErrorState } from "@meldgrove/ui/states";
+import { QueryView } from "@/components/query-view";
 import { formQuery, useFormQuery } from "../form-editor/api";
 import { allQuestions } from "../form-editor/editor-state";
 import { ConditionEditor } from "../form-editor/condition-editor";
@@ -31,22 +33,15 @@ import { placeholders } from "./placeholders";
 type Kind = TemplateDefinition["kind"];
 type ChecklistDefinition = Extract<TemplateDefinition, { kind: "checklist" }>;
 
-function ChecklistRules({
-  value,
-  change,
-}: {
-  value: ChecklistDefinition;
-  change: (next: ChecklistDefinition) => void;
-}) {
-  const form = useFormQuery();
-  if (!form.data)
-    return form.isError ? (
-      <ErrorState error={form.error} onRetry={() => void form.refetch()} />
-    ) : (
-      <LoadingState />
-    );
-  const categories = form.data.categories.map((category) => ({ ...category, isActive: true }));
-  const questions = allQuestions(form.data.definition).filter((item) => item.question.system !== "category");
+type RulesProps = { value: ChecklistDefinition; change: (next: ChecklistDefinition) => void };
+
+function ChecklistRules(props: RulesProps) {
+  return <QueryView query={useFormQuery()}>{(form) => <FormRules {...props} form={form} />}</QueryView>;
+}
+
+function FormRules({ value, change, form }: RulesProps & { form: Form }) {
+  const categories = form.categories.map((category) => ({ ...category, isActive: true }));
+  const questions = allQuestions(form.definition).filter((item) => item.question.system !== "category");
   return (
     <>
       <Field>
@@ -266,10 +261,11 @@ export function TemplateLibrary({ kind, personal = false }: { kind: Kind; person
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
-        {templates.isError ? (
+        {templates.isLoading ? (
+          <LoadingState />
+        ) : templates.isError || !templates.data ? (
           <ErrorState error={templates.error} onRetry={() => void templates.refetch()} />
         ) : null}
-        {templates.isPending ? <LoadingState /> : null}
         {items?.map((item) => (
           <div key={item.id} className="flex min-w-0 items-center gap-2 border-b pb-3 text-sm">
             <div className="min-w-0 flex-1">

@@ -6,7 +6,8 @@ import type { TicketSummary } from "@helpdesk/shared/api/tickets";
 import { STATUSES } from "@helpdesk/shared/tickets";
 import { Page, PageHeader } from "@meldgrove/ui/page";
 import { Pager } from "@meldgrove/ui/pager";
-import { EmptyState, ErrorState, LoadingState } from "@meldgrove/ui/states";
+import { EmptyState } from "@meldgrove/ui/states";
+import { QueryView } from "@/components/query-view";
 import { StatusBadge, UrgencyBadge } from "@/components/ticket-badges";
 import { Button } from "@meldgrove/ui/button";
 import { Card } from "@meldgrove/ui/card";
@@ -118,32 +119,35 @@ export function TicketsPage(props: { search: ListSearch; onSearch: (patch: Parti
           </SelectContent>
         </Select>
       </FilterBar>
-      {list.isPending ? (
-        <LoadingState />
-      ) : !list.data ? (
-        <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-      ) : list.data.items.length === 0 ? (
-        <EmptyState
-          icon={<ListTodo />}
-          title={hasFilters(search) || status !== "open" ? t("noMatches") : t("noOpenTickets")}
-          description={hasFilters(search) ? t("noMatchesHint") : undefined}
-        />
-      ) : (
-        <>
-          <Card className="relative py-0">
-            {list.isPlaceholderData ? (
-              <Spinner className="text-muted-foreground absolute top-3 right-3" aria-label={t("updating")} />
-            ) : null}
-            <TicketTable tickets={list.data.items} />
-          </Card>
-          <Pager
-            page={page}
-            pageSize={PAGE_SIZE}
-            total={list.data.total}
-            onPage={(next) => onSearch({ page: next > 1 ? next : undefined })}
-          />
-        </>
-      )}
+      <QueryView query={list}>
+        {(data) =>
+          data.items.length === 0 ? (
+            <EmptyState
+              icon={<ListTodo />}
+              title={hasFilters(search) || status !== "open" ? t("noMatches") : t("noOpenTickets")}
+              description={hasFilters(search) ? t("noMatchesHint") : undefined}
+            />
+          ) : (
+            <>
+              <Card className="relative py-0">
+                {list.isPlaceholderData ? (
+                  <Spinner
+                    className="text-muted-foreground absolute top-3 right-3"
+                    aria-label={t("updating")}
+                  />
+                ) : null}
+                <TicketTable tickets={data.items} />
+              </Card>
+              <Pager
+                page={page}
+                pageSize={PAGE_SIZE}
+                total={data.total}
+                onPage={(next) => onSearch({ page: next > 1 ? next : undefined })}
+              />
+            </>
+          )
+        }
+      </QueryView>
     </Page>
   );
 }

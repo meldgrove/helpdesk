@@ -129,6 +129,11 @@ failures with backoff (5 attempts); permanent ones (a bad token, a rejected
 address) fail at once. A Slack direct message finds the person by email and
 falls back to an email.
 
+`packages/shared/src/notifications.ts` lists every kind of notification and
+whether it is for the requester or for staff: `Outbox` accepts only matching
+kinds, the worker sends staff kinds only to current staff, and the
+deliveries list names each one.
+
 On shutdown the worker finishes the current delivery and records its
 outcome. The next worker takes the remaining notifications. Compose allows
 one minute before a forced stop. If a send succeeds but the worker dies
@@ -162,8 +167,9 @@ disabled. The directory checks one explicit group source, or the operator
 assigns local roles. The Keycloak sync updates only mapped subjects.
 `auth/resolve.ts` checks the active revision, session age and current role
 on every request. A role change revokes sessions. No provider tokens are
-kept. The worker checks that personal notification recipients still have
-access before delivery.
+kept. `auth/access.ts` decides whether a person's role is still confirmed
+without a browser session: for the worker, before it sends a personal
+notification, and for the app switcher.
 
 With IAM passkeys, `auth/oidc.ts` uses `openid-client` for signed OIDC code
 flow with PKCE and Better Auth for the session cookie. One-use state and
@@ -183,7 +189,9 @@ of browser sessions.
 texts (`requests`, `board`, `tickets`, `form-editor`, `people`,
 `integrations`, `audit`, `updates`, `profile`). `routes/app.tsx` loads the signed-in
 person and gates pages by role (`requireRole`); the server checks access
-again on every request.
+again on every request. `components/query-view.tsx` shows what a query
+loaded and keeps it when a background refresh fails; everything with input
+that waits for a query goes into it.
 
 Each page's code is its own file (`lib/lazy-page.ts`), loaded with the page
 or when the pointer is on a link to it. The build writes `.br` and `.gz`

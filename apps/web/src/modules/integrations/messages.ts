@@ -126,6 +126,7 @@ export const messages = defineMessages({
     kind_ticket_received: "Request received",
     kind_ticket_created: "New ticket",
     kind_ticket_assigned: "Ticket assigned",
+    kind_note_mention: "Mention in an internal note",
     kind_staff_reply: "Answer to the requester",
     kind_ticket_done: "Request done",
     kind_requester_reply: "Reply from the requester",

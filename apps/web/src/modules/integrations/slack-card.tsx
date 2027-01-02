@@ -12,9 +12,9 @@ import {
   type SlackSettingsInput,
 } from "@helpdesk/shared/api/integrations";
 import { CheckResultAlert } from "@/components/check-result";
+import { QueryView } from "@/components/query-view";
 import { ConfirmDialog } from "@meldgrove/ui/confirm-dialog";
 import { SecretField, initialSecret, secretPayload, type SecretValue } from "@meldgrove/ui/secret-field";
-import { ErrorState, LoadingState } from "@meldgrove/ui/states";
 import { Alert, AlertDescription, AlertTitle } from "@meldgrove/ui/alert";
 import { Badge } from "@meldgrove/ui/badge";
 import { Button } from "@meldgrove/ui/button";
@@ -436,13 +436,7 @@ export function SlackCard() {
         ) : null}
       </CardHeader>
       <CardContent>
-        {settings.isLoading ? (
-          <LoadingState />
-        ) : settings.isError || !settings.data ? (
-          <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />
-        ) : (
-          <SlackForm settings={settings.data} />
-        )}
+        <QueryView query={settings}>{(data) => <SlackForm settings={data} />}</QueryView>
       </CardContent>
     </Card>
   );

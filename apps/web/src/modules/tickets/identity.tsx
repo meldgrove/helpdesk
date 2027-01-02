@@ -20,7 +20,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@meldgrove/ui/f
 import { Input } from "@meldgrove/ui/input";
 import { NativeSelect, NativeSelectOption } from "@meldgrove/ui/native-select";
 import { Spinner } from "@meldgrove/ui/spinner";
-import { ErrorState, LoadingState } from "@meldgrove/ui/states";
+import { QueryView } from "@/components/query-view";
 import { Textarea } from "@meldgrove/ui/textarea";
 import { useMe } from "@/hooks/use-me";
 import { useT } from "@/i18n";
@@ -112,33 +112,30 @@ function RequestDialog(props: {
           <DialogTitle>{t("identityDialogTitle")}</DialogTitle>
           <DialogDescription>{t("identityDialogDescription")}</DialogDescription>
         </DialogHeader>
-        {/* Once loaded, the form stays: a failed refetch in the background must not take it away. */}
-        {!options.data ? (
-          options.isError ? (
-            <ErrorState error={options.error} onRetry={() => void options.refetch()} />
-          ) : (
-            <LoadingState />
-          )
-        ) : options.data.personTypes.length === 0 ? (
-          <>
-            <p className="text-sm">{t("identityNoTypes")}</p>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => props.onOpenChange(false)}>
-                {tc("cancel")}
-              </Button>
-            </DialogFooter>
-          </>
-        ) : (
-          <RequestForm
-            ticket={props.ticket}
-            options={options.data}
-            submissionKey={props.submissionKey}
-            onCancel={() => props.onOpenChange(false)}
-            onSent={props.onSent}
-            onRefused={props.onRefused}
-            onSendingChange={setSending}
-          />
-        )}
+        <QueryView query={options}>
+          {(data) =>
+            data.personTypes.length === 0 ? (
+              <>
+                <p className="text-sm">{t("identityNoTypes")}</p>
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => props.onOpenChange(false)}>
+                    {tc("cancel")}
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : (
+              <RequestForm
+                ticket={props.ticket}
+                options={data}
+                submissionKey={props.submissionKey}
+                onCancel={() => props.onOpenChange(false)}
+                onSent={props.onSent}
+                onRefused={props.onRefused}
+                onSendingChange={setSending}
+              />
+            )
+          }
+        </QueryView>
       </DialogContent>
     </Dialog>
   );

@@ -1,10 +1,11 @@
-import { nativeAccess } from "../auth/native";
 import { and, asc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { isForStaff } from "@helpdesk/shared/notifications";
 import { isStaff, roleSchema } from "@helpdesk/shared/roles";
-import { currentPolicy } from "../auth/policy";
+import { confirmedRole } from "../auth/access";
+import { configured } from "../auth/policy";
 import { getDb } from "../db/client";
 import { isDatabaseUnavailable } from "../db/outage";
-import { notifications, users } from "../db/schema";
+import { notifications, staffRevisions, users } from "../db/schema";
 import { getStoredEmail, getStoredSlack } from "../core/settings";
 import { logger } from "../logger";
 import {
@@ -79,23 +80,20 @@ async function send(row: Row, transports: Transports): Promise<Outcome> {
   // A queued message can outlive an assignment or the last valid directory check.
   if (row.recipientUserId) {
     const db = getDb();
-    const active = await currentPolicy(db);
-    const [person] = await db.select().from(users).where(eq(users.id, row.recipientUserId));
-    const role = roleSchema.safeParse(person?.role).data;
-    const staffOnly =
-      row.kind === "ticket_assigned" || row.kind === "requester_reply" || row.kind === "note_mention";
+    // One query: a mapping applied between two would not match the person's role.
+    const [found] = await db
+      .select({ person: users, active: staffRevisions })
+      .from(users)
+      .innerJoin(staffRevisions, eq(staffRevisions.active, true))
+      .where(eq(users.id, row.recipientUserId));
+    // The audience first: `confirmedRole` may ask IAM, and that renews the person's access.
+    const inAudience = !isForStaff(row.kind) || isStaff(roleSchema.safeParse(found?.person.role).data);
     if (
-      !active ||
-      !person ||
-      !role ||
-      (staffOnly && !isStaff(role)) ||
-      person.email !== row.recipient ||
-      !active.links.some((link) => link.userId === person.id && link.subject === person.directoryId) ||
-      (active.policy.native
-        ? !(await nativeAccess(db, person, active))
-        : active.policy.mode !== "local" &&
-          (!person.roleCheckedAt ||
-            person.roleCheckedAt.getTime() <= Date.now() - active.policy.maxAgeSeconds * 1000))
+      !found ||
+      !inAudience ||
+      !configured(found.active.policy) ||
+      found.person.email !== row.recipient ||
+      !(await confirmedRole(db, found.person, found.active))
     ) {
       return { status: "skipped", note: "The recipient no longer has confirmed access" };
     }

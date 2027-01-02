@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { accounts, settings, users, staffRevisions, sessions } from "../db/schema";
 import { logger } from "../logger";
-import { directoryFingerprint } from "../auth/policy";
+import { confirmedRole } from "../auth/access";
+import { currentPolicy, directoryFingerprint } from "../auth/policy";
 import { config, resetConfigForTests } from "../config";
 import { createUser, request, resetDatabase } from "../test/helpers";
 import { createDirectory, type KeycloakClient, type KeycloakUser } from ".";
@@ -51,6 +52,8 @@ async function signedIn(
   return { ...user, tokens: { idToken: idToken({ ...claims, sub: subject }) } };
 }
 
+const confirmed = async (id: string) =>
+  confirmedRole(getDb(), await roleOf(id), (await currentPolicy(getDb()))!);
 const roleOf = async (id: string) => (await getDb().select().from(users).where(eq(users.id, id)))[0]!;
 
 beforeEach(async () => {
@@ -223,6 +226,7 @@ describe("Keycloak (DIRECTORY=keycloak)", () => {
     const user = await signedIn("ada@example.org", {}, "kc-1");
     expect(await directory.admit(user.id, user.tokens, revision)).toBe("superadmin");
     expect((await roleOf(user.id)).roleSource).toBe("directory");
+    expect(await confirmed(user.id)).toBe("superadmin");
   });
 
   it("rejects stale access when Keycloak cannot be read", async () => {
@@ -273,6 +277,8 @@ describe("Keycloak (DIRECTORY=keycloak)", () => {
     });
     const [oscar] = await getDb().select().from(users).where(eq(users.email, "oscar@example.org"));
     expect(oscar).toMatchObject({ role: "operator", roleSource: "directory", name: "Oscar" });
+    expect(await confirmed(assigned.id)).toBe("operator");
+    expect(await confirmed(leaver.id)).toBeNull();
     expect((await roleOf(leaver.id)).role).toBeNull();
     expect(await getDb().$count(sessions)).toBe(0);
     expect(await roleOf(collision.id)).toMatchObject({ directoryId: null, role: null });

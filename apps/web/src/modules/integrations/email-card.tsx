@@ -13,8 +13,8 @@ import {
   type EmailSettingsInput,
 } from "@helpdesk/shared/api/integrations";
 import { CheckResultAlert } from "@/components/check-result";
+import { QueryView } from "@/components/query-view";
 import { SecretField, initialSecret, secretPayload, type SecretValue } from "@meldgrove/ui/secret-field";
-import { ErrorState, LoadingState } from "@meldgrove/ui/states";
 import { Button } from "@meldgrove/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@meldgrove/ui/card";
 import {
@@ -414,13 +414,7 @@ export function EmailCard() {
         <CardDescription>{t("emailDescription")}</CardDescription>
       </CardHeader>
       <CardContent>
-        {settings.isLoading ? (
-          <LoadingState />
-        ) : settings.isError || !settings.data ? (
-          <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />
-        ) : (
-          <EmailForm settings={settings.data} defaultTo={me.email} />
-        )}
+        <QueryView query={settings}>{(data) => <EmailForm settings={data} defaultTo={me.email} />}</QueryView>
       </CardContent>
     </Card>
   );

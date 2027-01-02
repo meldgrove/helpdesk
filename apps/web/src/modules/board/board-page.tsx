@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { STATUSES } from "@helpdesk/shared/tickets";
 import { Page, PageHeader } from "@meldgrove/ui/page";
-import { ErrorState } from "@meldgrove/ui/states";
+import { QueryView } from "@/components/query-view";
 import { Button } from "@meldgrove/ui/button";
 import { Skeleton } from "@meldgrove/ui/skeleton";
 import { Spinner } from "@meldgrove/ui/spinner";
@@ -46,22 +46,20 @@ export function BoardPage(props: {
           </p>
         ) : null}
       </div>
-      {board.data ? (
-        <div className="relative">
-          {board.isPlaceholderData ? (
-            <Spinner className="text-muted-foreground absolute -top-5 right-0" aria-label={t("updating")} />
-          ) : null}
-          <BoardView
-            attention={props.filters.view === "attention"}
-            board={board.data}
-            queryKey={options.queryKey}
-          />
-        </div>
-      ) : board.isPending ? (
-        <BoardSkeleton />
-      ) : (
-        <ErrorState error={board.error} onRetry={() => void board.refetch()} />
-      )}
+      <QueryView query={board} loading={<BoardSkeleton />}>
+        {(data) => (
+          <div className="relative">
+            {board.isPlaceholderData ? (
+              <Spinner className="text-muted-foreground absolute -top-5 right-0" aria-label={t("updating")} />
+            ) : null}
+            <BoardView
+              attention={props.filters.view === "attention"}
+              board={data}
+              queryKey={options.queryKey}
+            />
+          </div>
+        )}
+      </QueryView>
     </Page>
   );
 }

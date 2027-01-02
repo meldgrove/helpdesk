@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, Plus, Tags } from "lucide-react";
 import { toast } from "sonner";
 import type { Category, CategoryInput } from "@helpdesk/shared/api/form";
 import { PersonPicker } from "@/components/person-picker";
-import { EmptyState, ErrorState, LoadingState } from "@meldgrove/ui/states";
+import { QueryView } from "@/components/query-view";
+import { EmptyState } from "@meldgrove/ui/states";
 import { Badge } from "@meldgrove/ui/badge";
 import { Button } from "@meldgrove/ui/button";
 import { Card } from "@meldgrove/ui/card";
@@ -25,15 +26,12 @@ import { refocus } from "./parts";
 
 /** The categories: the answers to the category question and the board filter. Each change saves at once. */
 export function CategoriesEditor() {
-  const t = useT(messages);
-  const categories = useCategories();
-  const reorder = useReorderCategories();
+  return <QueryView query={useCategories()}>{({ items }) => <CategoryList items={items} />}</QueryView>;
+}
 
-  if (categories.isLoading) return <LoadingState />;
-  if (categories.isError || !categories.data) {
-    return <ErrorState error={categories.error} onRetry={() => void categories.refetch()} />;
-  }
-  const items = categories.data.items;
+function CategoryList({ items }: { items: Category[] }) {
+  const t = useT(messages);
+  const reorder = useReorderCategories();
 
   const move = (index: number, direction: -1 | 1) => {
     const ids = items.map((category) => category.id);
