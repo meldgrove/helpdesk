@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { mkdir, rename, rmdir, stat } from "node:fs/promises";
+import { mkdir, readdir, rename, rmdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
@@ -8,7 +8,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { DEFAULT_FORM, formDefinitionSchema } from "@helpdesk/shared/form";
 import { getDb } from "../db/client";
 import { attachments, categories, notifications, ticketEvents, tickets, users } from "../db/schema";
-import { lockUploads, pruneUnusedUploads } from "../attachments/storage";
+import { lockUploads, MAX_UNUSED_UPLOADS, pruneUnusedUploads } from "../attachments/storage";
 import { config } from "../config";
 import { createApp } from "../http/app";
 import { createUser, request, resetDatabase } from "../test/helpers";
@@ -546,6 +546,42 @@ describe("attachments", () => {
       body: { contents },
     });
     expect(invalidRoute.status).toBe(413);
+  });
+
+  it("limits the unused uploads of one person, also for uploads at the same time", async () => {
+    const stored = async () =>
+      (await readdir(config().ATTACHMENTS_DIR, { recursive: true, withFileTypes: true })).filter((entry) =>
+        entry.isFile(),
+      ).length;
+    await upload(operator);
+    const before = await stored();
+    const [first] = await Promise.all([upload(requester), upload(requester)]);
+    await getDb()
+      .insert(attachments)
+      .values(
+        Array.from({ length: MAX_UNUSED_UPLOADS - 3 }, () => ({
+          uploaderId: requester.id,
+          filename: "draft.pdf",
+          contentType: "application/pdf",
+          size: 1,
+          storageKey: randomUUID(),
+        })),
+      );
+    const last = await Promise.all([upload(requester), upload(requester), upload(requester)]);
+    expect(last.map((file) => file.status).sort()).toEqual([201, 409, 409]);
+    // Refused files leave nothing on the disk.
+    expect(await stored()).toBe(before + 3);
+
+    // Others are not affected, and a file that a ticket uses or that is a day old no longer counts.
+    expect((await upload(operator)).status).toBe(201);
+    expect((await submit({ files: [first.body.id] })).status).toBe(201);
+    expect((await upload(requester)).status).toBe(201);
+    expect((await upload(requester)).status).toBe(409);
+    await getDb()
+      .update(attachments)
+      .set({ createdAt: new Date(Date.now() - 25 * 60 * 60_000) })
+      .where(eq(attachments.uploaderId, requester.id));
+    expect((await upload(requester)).status).toBe(201);
   });
 
   it("prunes expired uploads only when they are not locked by a ticket write", async () => {

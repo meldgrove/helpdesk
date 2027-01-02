@@ -20,7 +20,8 @@ categories, email and Slack are set up afterwards in the app
 - **One sign-in provider**. For [IAM passkeys](identity-and-access.md#iam-passkeys)
   on a fresh installation use the manual setup below. Existing installations
   keep their [direct OpenID Connect provider](identity-and-access.md#sign-in).
-- **Disk space for uploaded files** (a volume; up to 10 MB per file).
+- **Disk space for uploaded files** (a volume; up to 10 MB per file, and at
+  most 50 files per person and day that no ticket uses).
 - Outgoing connections to your mail server or MailerSend, and to Slack.
 
 ## What runs
