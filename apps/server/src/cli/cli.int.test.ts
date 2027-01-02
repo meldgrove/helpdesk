@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { encryptSecret } from "../core/crypto";
@@ -192,6 +192,61 @@ describe("cli settings … email", () => {
     // An omitted password keeps the saved one, as on the page.
     const again = await cli(["settings", "apply", "email"], { ...SMTP, fromName: "IT" });
     expect(again.json()).toMatchObject({ fromName: "IT", smtp: { passwordHint: "…7f3a" } });
+  });
+
+  it("never sends the saved password to another mail server or over an open connection", async () => {
+    const saved = { ...SMTP, smtp: { ...SMTP.smtp, password: SMTP_PASSWORD } };
+    await cli(["settings", "apply", "email"], saved);
+
+    // A mail server of someone else: it offers a login and notes what it gets.
+    let received = "";
+    const server = createTcpServer((socket) => {
+      socket.write("220 other.example.org\r\n");
+      socket.on("error", () => undefined);
+      socket.on("data", (chunk) => {
+        received += chunk.toString();
+        socket.write(
+          chunk.toString().startsWith("EHLO") ? "250-other.example.org\r\n250 AUTH PLAIN\r\n" : "535 no\r\n",
+        );
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const other = { host: "127.0.0.1", port: (server.address() as AddressInfo).port, security: "none" };
+      const moved = await cli(["settings", "apply", "email"], { ...SMTP, smtp: { ...SMTP.smtp, ...other } });
+      // Only when it was saved: otherwise this would call the first server.
+      if (moved.code === 0) await cli(["settings", "test", "email", "--to", "ada@example.org"]);
+      const logins = [...received.matchAll(/AUTH PLAIN (\S+)/g)].map((match) =>
+        Buffer.from(match[1]!, "base64").toString(),
+      );
+      expect(logins.filter((login) => login.includes(SMTP_PASSWORD))).toHaveLength(0);
+      expect(moved).toMatchObject({
+        code: 1,
+        stderr:
+          "Check the highlighted fields\n  smtp.password: Enter the password again: the mail server or its security changed.\n",
+      });
+    } finally {
+      server.close();
+    }
+
+    // The same server without encryption would show the password to the network.
+    const open = { ...SMTP, smtp: { ...SMTP.smtp, security: "none" } };
+    expect((await cli(["settings", "apply", "email"], open)).code).toBe(1);
+    // Another port can be another service on that machine.
+    const port = { ...SMTP, smtp: { ...SMTP.smtp, port: 2525 } };
+    expect((await cli(["settings", "apply", "email"], port)).code).toBe(1);
+    // Nothing of the refused changes was saved, and the same server keeps the password.
+    const tls = { ...SMTP, smtp: { ...SMTP.smtp, host: "Mail.example.org", security: "tls" } };
+    expect((await cli(["settings", "apply", "email"], tls)).json()).toMatchObject({
+      smtp: { host: "Mail.example.org", passwordHint: "…7f3a" },
+    });
+
+    // Changing the server while SMTP is off, or without a user, drops the password instead.
+    const off = { ...SMTP, provider: "none", smtp: { ...SMTP.smtp, host: "other.example.org" } };
+    expect((await cli(["settings", "apply", "email"], off)).json()).toMatchObject({
+      smtp: { host: "other.example.org", passwordHint: null },
+    });
+    expect(await stored("email")).toMatchObject({ smtp: { passwordEncrypted: null } });
   });
 
   it("refuses what the page refuses, with its message, and saves nothing", async () => {

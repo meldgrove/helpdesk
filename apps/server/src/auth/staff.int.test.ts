@@ -29,11 +29,17 @@ const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 });
 // The provider's algorithm: RS256 today, ES256 is accepted too, RS384 is not.
 let alg: "RS256" | "ES256" | "RS384" = "RS256";
 const ec = generateKeyPairSync("ec", { namedCurve: "P-256" });
-const signingKid = () => (alg === "RS256" ? "fixture" : alg);
+let rotatedKid: string | undefined;
+const rotatedRsa = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const signingKid = () => rotatedKid ?? (alg === "RS256" ? "fixture" : alg);
 const signature = (data: string) =>
   alg === "ES256"
     ? sign("sha256", Buffer.from(data), { key: ec.privateKey, dsaEncoding: "ieee-p1363" })
-    : sign(alg === "RS384" ? "sha384" : "sha256", Buffer.from(data), rsa.privateKey);
+    : sign(
+        alg === "RS384" ? "sha384" : "sha256",
+        Buffer.from(data),
+        (rotatedKid ? rotatedRsa : rsa).privateKey,
+      );
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const server = createServer((req, res) => {
   res.setHeader("content-type", "application/json");
@@ -51,6 +57,9 @@ const server = createServer((req, res) => {
   else if (req.url === "/keys")
     reply({
       keys: [
+        ...(rotatedKid
+          ? [{ ...rotatedRsa.publicKey.export({ format: "jwk" }), kid: rotatedKid, alg: "RS256" }]
+          : []),
         { ...rsa.publicKey.export({ format: "jwk" }), kid: "fixture", alg: "RS256" },
         { ...rsa.publicKey.export({ format: "jwk" }), kid: "RS384", alg: "RS384" },
         { ...ec.publicKey.export({ format: "jwk" }), kid: "ES256", alg: "ES256" },
@@ -697,6 +706,60 @@ describe("staff sign-in and provider migration", () => {
       expect((await change(fresh)).status).not.toBe(403);
     });
 
+    it("ends the right session after IAM changes its signing key", async ({ onTestFinished }) => {
+      const first = await (await pending())();
+      overrides.sid = "browser-2";
+      const second = await (await pending())();
+      expect((await logout({ sid: "other" })).status).toBe(200); // loads the keys
+      rotatedKid = "rotated";
+      onTestFinished(() => {
+        rotatedKid = undefined;
+        vi.useRealTimers();
+      });
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 31_000 });
+      expect((await logout({ sid: "browser-1", jti: "rotated" })).status).toBe(200);
+      expect((await me(first)).status).toBe(401);
+      expect((await me(second)).status).toBe(200);
+    });
+    it("does not ask IAM for its metadata again on every forged logout", async ({ onTestFinished }) => {
+      const read = vi.spyOn(globalThis, "fetch");
+      onTestFinished(() => read.mockRestore());
+      const discoveries = () =>
+        read.mock.calls.filter(([input]) => String(input).includes("/.well-known/")).length;
+      const app = createApp();
+      const forged = async () =>
+        app.request("/api/auth/backchannel-logout", {
+          method: "POST",
+          body: new URLSearchParams({
+            logout_token: `${encode({ alg, typ: "logout+jwt", kid: "fixture" })}.${encode({ iss: issuer, aud: "helpdesk" })}.AAAA`,
+          }),
+        });
+      for (const answer of await Promise.all(Array.from({ length: 20 }, forged)))
+        expect(answer.status).toBe(400);
+      expect((await forged()).status).toBe(400);
+      expect(discoveries()).toBeLessThanOrEqual(1);
+      expect((await logout({ jti: "after-forged" })).status).toBe(200);
+
+      // Later, IAM is down for one lookup. That failure is not kept.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 6 * 60_000 });
+      onTestFinished(() => void vi.useRealTimers());
+      read.mockRejectedValueOnce(new Error("offline"));
+      expect((await logout({ jti: "during-outage" })).status).toBe(400);
+      expect((await logout({ jti: "during-outage" })).status).toBe(200);
+
+      // A real event that shares the failing lookup of forged ones still counts,
+      // and they don't all look again.
+      vi.setSystemTime(Date.now() + 6 * 60_000);
+      const before = discoveries();
+      read.mockRejectedValueOnce(new Error("offline"));
+      const [, real] = await Promise.all([
+        forged(),
+        logout({ jti: "shared" }),
+        ...Array.from({ length: 10 }, forged),
+      ]);
+      expect(real!.status).toBe(200);
+      expect(discoveries() - before).toBe(2);
+    });
     it("verifies signed logout, limits browser sign-out by sid and invalidates all access on sub-only events", async () => {
       const a = await (await pending())();
       overrides.sid = "browser-2";

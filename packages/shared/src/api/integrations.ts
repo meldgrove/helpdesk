@@ -22,7 +22,7 @@ export const emailSettingsSchema = z.object({
 });
 export type EmailSettings = z.infer<typeof emailSettingsSchema>;
 
-/** Saving email settings. An empty secret keeps the stored one. */
+/** Saving email settings. An empty secret keeps the stored one; the SMTP password only for the same server. */
 export const emailSettingsInputSchema = z
   .object({
     provider: emailProviderSchema,

@@ -36,7 +36,23 @@ export async function readEmail(): Promise<EmailSettings> {
   return emailView(await getStoredEmail(getDb()));
 }
 
-/** Saves the settings. An empty password or token keeps the stored one. */
+/**
+ * Whether the stored SMTP password may be used with the new settings: it goes
+ * only to the server it was entered for, and never without encryption unless
+ * that was so before. Otherwise a changed address would receive it on the next send.
+ */
+function keepsPassword(
+  current: StoredEmail["smtp"],
+  next: { host: string; port: number; security: string },
+): boolean {
+  return (
+    next.host.toLowerCase() === current.host.toLowerCase() &&
+    next.port === current.port &&
+    (next.security !== "none" || current.security === "none")
+  );
+}
+
+/** Saves the settings. An empty password (for the same mail server) or token keeps the stored one. */
 export async function saveEmail(
   actor: Actor,
   input: z.infer<typeof emailSettingsInputSchema>,
@@ -45,6 +61,18 @@ export async function saveEmail(
     const current = await getStoredEmail(tx);
     if (input.provider === "mailersend" && !input.mailersend.token && !current.mailersend.tokenEncrypted) {
       throw validationError({ "mailersend.token": "Enter the API token" });
+    }
+    const keep = keepsPassword(current.smtp, input.smtp);
+    if (
+      input.provider === "smtp" &&
+      input.smtp.username &&
+      !input.smtp.password &&
+      current.smtp.passwordEncrypted &&
+      !keep
+    ) {
+      throw validationError({
+        "smtp.password": "Enter the password again: the mail server or its security changed.",
+      });
     }
     const next: StoredEmail = {
       provider: input.provider,
@@ -57,8 +85,14 @@ export async function saveEmail(
         username: input.smtp.username,
         passwordEncrypted: input.smtp.password
           ? encryptSecret(input.smtp.password)
-          : current.smtp.passwordEncrypted,
-        passwordHint: input.smtp.password ? secretHint(input.smtp.password) : current.smtp.passwordHint,
+          : keep
+            ? current.smtp.passwordEncrypted
+            : null,
+        passwordHint: input.smtp.password
+          ? secretHint(input.smtp.password)
+          : keep
+            ? current.smtp.passwordHint
+            : null,
       },
       mailersend: {
         tokenEncrypted: input.mailersend.token

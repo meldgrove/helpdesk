@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { and, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { Attachment } from "@helpdesk/shared/api/tickets";
 import { isAllowedAttachment, MAX_ATTACHMENT_BYTES } from "@helpdesk/shared/tickets";
 import { config } from "../config";
 import { getDb, type DbOrTx } from "../db/client";
 import { attachments } from "../db/schema";
-import { badRequest, validationError } from "../http/errors";
+import { badRequest, conflict, validationError } from "../http/errors";
 import { logger } from "../logger";
 
 type Row = typeof attachments.$inferSelect;
@@ -20,6 +20,16 @@ export const toAttachment = (row: Row): Attachment => ({
   size: row.size,
   createdAt: row.createdAt.toISOString(),
 });
+
+/** Uploads no ticket used by then are removed. */
+const UNUSED_UPLOAD_MS = 24 * 60 * 60_000;
+
+/**
+ * Files one person may upload within a day without sending them (500 MB at
+ * most). Without a limit, one account could fill the disk unnoticed. Older
+ * ones don't count, so nobody stays blocked if the cleanup fails.
+ */
+export const MAX_UNUSED_UPLOADS = 50;
 
 const root = () => path.resolve(config().ATTACHMENTS_DIR);
 
@@ -54,17 +64,33 @@ export async function saveUpload(uploaderId: string, file: File): Promise<Attach
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, Buffer.from(await file.arrayBuffer()), { flag: "wx" });
   try {
-    const [row] = await getDb()
-      .insert(attachments)
-      .values({
-        id,
-        uploaderId,
-        filename,
-        contentType: (file.type || "application/octet-stream").slice(0, 100),
-        size: file.size,
-        storageKey,
-      })
-      .returning();
+    const row = await getDb().transaction(async (tx) => {
+      // One upload per person at a time here, so parallel ones cannot pass the limit together.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"helpdesk.uploads:" + uploaderId}))`);
+      const unused = await tx.$count(
+        attachments,
+        and(
+          eq(attachments.uploaderId, uploaderId),
+          isNull(attachments.ticketId),
+          gt(attachments.createdAt, new Date(Date.now() - UNUSED_UPLOAD_MS)),
+        ),
+      );
+      if (unused >= MAX_UNUSED_UPLOADS) {
+        throw conflict("Too many files uploaded but not sent. Send them, or try again tomorrow.");
+      }
+      const [saved] = await tx
+        .insert(attachments)
+        .values({
+          id,
+          uploaderId,
+          filename,
+          contentType: (file.type || "application/octet-stream").slice(0, 100),
+          size: file.size,
+          storageKey,
+        })
+        .returning();
+      return saved;
+    });
     return toAttachment(row!);
   } catch (error) {
     await rm(target, { force: true });
@@ -120,7 +146,7 @@ export function readStoredFile(row: Row) {
 
 /** Removes uploads no ticket used within a day. */
 export async function pruneUnusedUploads(): Promise<number> {
-  const cutoff = new Date(Date.now() - 24 * 60 * 60_000);
+  const cutoff = new Date(Date.now() - UNUSED_UPLOAD_MS);
   return getDb().transaction(async (tx) => {
     // Ticket writes lock these rows before linking them. Hold the same locks through cleanup.
     const rows = await tx
