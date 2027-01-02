@@ -1,5 +1,6 @@
 import { nativeAccess } from "../auth/native";
 import { and, asc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { isForStaff } from "@helpdesk/shared/notifications";
 import { isStaff, roleSchema } from "@helpdesk/shared/roles";
 import { currentPolicy } from "../auth/policy";
 import { getDb } from "../db/client";
@@ -82,13 +83,11 @@ async function send(row: Row, transports: Transports): Promise<Outcome> {
     const active = await currentPolicy(db);
     const [person] = await db.select().from(users).where(eq(users.id, row.recipientUserId));
     const role = roleSchema.safeParse(person?.role).data;
-    const staffOnly =
-      row.kind === "ticket_assigned" || row.kind === "requester_reply" || row.kind === "note_mention";
     if (
       !active ||
       !person ||
       !role ||
-      (staffOnly && !isStaff(role)) ||
+      (isForStaff(row.kind) && !isStaff(role)) ||
       person.email !== row.recipient ||
       !active.links.some((link) => link.userId === person.id && link.subject === person.directoryId) ||
       (active.policy.native

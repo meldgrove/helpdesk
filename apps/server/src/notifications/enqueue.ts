@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { NotificationKind, RequesterKind, StaffKind } from "@helpdesk/shared/notifications";
 import type { DbOrTx } from "../db/client";
 import { notifications } from "../db/schema";
 import { getStoredEmail, getStoredSlack } from "../core/settings";
@@ -27,8 +28,12 @@ export class Outbox {
   private rows: Row[] = [];
   constructor(private readonly ticketId: string | null) {}
 
-  /** An email to a person (requesters always hear by email). */
-  email(kind: string, to: Recipient, rendered: Rendered) {
+  /** An email to the requester (requesters always hear by email). */
+  email(kind: RequesterKind, to: Recipient, rendered: Rendered) {
+    this.addEmail(kind, to, rendered);
+  }
+
+  private addEmail(kind: NotificationKind, to: Recipient, rendered: Rendered) {
     this.rows.push({
       ticketId: this.ticketId,
       channel: "email",
@@ -41,8 +46,8 @@ export class Outbox {
     });
   }
 
-  /** A personal message by the person's choice: a Slack direct message (email if that fails) or an email. */
-  personal(kind: string, to: Recipient, message: { email: Rendered; slack: string }) {
+  /** A message to a staff member by the person's choice: a Slack direct message (email if that fails) or an email. */
+  personal(kind: StaffKind, to: Recipient, message: { email: Rendered; slack: string }) {
     if (to.notifyVia === "slack") {
       this.rows.push({
         ticketId: this.ticketId,
@@ -56,12 +61,12 @@ export class Outbox {
         fallbackText: message.email.text,
       });
     } else {
-      this.email(kind, to, message.email);
+      this.addEmail(kind, to, message.email);
     }
   }
 
   /** A post to the default Slack channel. */
-  channel(kind: string, text: string) {
+  channel(kind: StaffKind, text: string) {
     this.rows.push({
       ticketId: this.ticketId,
       channel: "slack_channel",

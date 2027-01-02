@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
+import { NOTIFICATION_KINDS } from "@helpdesk/shared/notifications";
 import { getDb } from "../db/client";
 import { config, resetConfigForTests } from "../config";
 import { directoryFingerprint } from "../auth/policy";
@@ -133,6 +134,26 @@ describe("deliverDue", () => {
       expect((await stateOf(item.id)).status).toBe("skipped");
     }
     expect(calls).toHaveLength(0);
+  });
+  it("sends nothing for staff to someone who is only a requester now", async () => {
+    await setUpIntegrations(getDb());
+    const person = await createUser("requester");
+    await assign(person.id);
+    const states: Record<string, string> = {};
+    for (const kind of Object.keys(NOTIFICATION_KINDS)) {
+      const item = await queue({ kind, recipientUserId: person.id, recipient: person.email });
+      await deliverDue();
+      states[kind] = (await stateOf(item.id)).status;
+    }
+    expect(states).toEqual({
+      ticket_received: "sent",
+      ticket_created: "skipped",
+      ticket_assigned: "skipped",
+      note_mention: "skipped",
+      staff_reply: "sent",
+      ticket_done: "sent",
+      requester_reply: "skipped",
+    });
   });
   it("claims each notification just before sending it", async () => {
     await setUpIntegrations(getDb());

@@ -129,6 +129,11 @@ failures with backoff (5 attempts); permanent ones (a bad token, a rejected
 address) fail at once. A Slack direct message finds the person by email and
 falls back to an email.
 
+`packages/shared/src/notifications.ts` lists every kind of notification and
+whether it is for the requester or for staff: `Outbox` accepts only matching
+kinds, the worker sends staff kinds only to current staff, and the
+deliveries list names each one.
+
 On shutdown the worker finishes the current delivery and records its
 outcome. The next worker takes the remaining notifications. Compose allows
 one minute before a forced stop. If a send succeeds but the worker dies

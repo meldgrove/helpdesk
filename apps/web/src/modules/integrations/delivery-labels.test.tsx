@@ -1,12 +1,8 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { NOTIFICATION_KINDS } from "@helpdesk/shared/notifications";
 import { renderWithProviders } from "@/test-utils";
-import {
-  DELIVERY_KINDS,
-  useDeliveryChannelLabel,
-  useDeliveryKindLabel,
-  useDeliveryStatusLabel,
-} from "./delivery-labels";
+import { useDeliveryChannelLabel, useDeliveryKindLabel, useDeliveryStatusLabel } from "./delivery-labels";
 
 function Labels({ kinds }: { kinds: string[] }) {
   const kind = useDeliveryKindLabel();
@@ -25,11 +21,12 @@ function Labels({ kinds }: { kinds: string[] }) {
 
 describe("delivery labels", () => {
   it("names every kind the server sends in plain words", () => {
-    renderWithProviders(<Labels kinds={[...DELIVERY_KINDS]} />);
+    renderWithProviders(<Labels kinds={Object.keys(NOTIFICATION_KINDS)} />);
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "Request received",
       "New ticket",
       "Ticket assigned",
+      "Mention in an internal note",
       "Answer to the requester",
       "Request done",
       "Reply from the requester",

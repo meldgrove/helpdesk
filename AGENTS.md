@@ -19,7 +19,8 @@ npm workspaces, Node.js 26, strict TypeScript.
   request form also in German.
 - `packages/shared` (`@helpdesk/shared/*`): zod schemas of the API
   (`api/*.ts`), roles, ticket constants, the form model and its show-if and
-  answer rules (`form.ts`, used by both apps), error report redaction.
+  answer rules (`form.ts`, used by both apps), notification kinds
+  (`notifications.ts`), error report redaction.
 
 One Docker image runs every process: `APP_ROLE` = `all | web | worker | migrate`;
 its command `cli …` runs the operator command (`cli settings`, `cli staff`).
