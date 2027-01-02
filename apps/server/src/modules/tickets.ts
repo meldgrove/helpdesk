@@ -10,6 +10,7 @@ import {
   ticketPatchSchema,
 } from "@helpdesk/shared/api/tickets";
 import { getDb } from "../db/client";
+import { longJson } from "../http/compress";
 import type { AppEnv } from "../http/env";
 import { notFound } from "../http/errors";
 import { idParam, jsonBody, numberParam, queryOf, requireStaff } from "../http/middleware";
@@ -28,12 +29,12 @@ const router = new Hono<AppEnv>();
 
 router.get("/board", async (c) => {
   const viewer = requireStaff(c);
-  return c.json(await loadBoard(getDb(), queryOf(c, boardQuerySchema), viewer));
+  return longJson(c, await loadBoard(getDb(), queryOf(c, boardQuerySchema), viewer));
 });
 
 router.get("/tickets", async (c) => {
   const viewer = requireStaff(c);
-  return c.json(await listTickets(getDb(), queryOf(c, ticketListQuerySchema), viewer));
+  return longJson(c, await listTickets(getDb(), queryOf(c, ticketListQuerySchema), viewer));
 });
 
 router.post("/tickets", async (c) => {
@@ -50,7 +51,7 @@ async function detail(number: number, viewerId: string) {
 
 router.get("/tickets/:number", async (c) => {
   const actor = requireStaff(c);
-  return c.json(await detail(numberParam(c), actor.id));
+  return longJson(c, await detail(numberParam(c), actor.id));
 });
 
 router.patch("/tickets/:number", async (c) => {

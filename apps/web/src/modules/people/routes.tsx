@@ -1,7 +1,9 @@
 import { createRoute, type AnyRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { appRoute, requireRole } from "@/routes/app";
-import { PeoplePage } from "./people-page";
+import { lazyPage, withPreload } from "@/lib/lazy-page";
+
+const PeoplePage = lazyPage(() => import("./people-page"), "PeoplePage");
 
 const peopleRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -10,7 +12,7 @@ const peopleRoute = createRoute({
   validateSearch: z.object({
     access: z.enum(["without", "all"]).optional().catch(undefined),
   }),
-  component: function PeopleRoute() {
+  component: withPreload(PeoplePage, function PeopleRoute() {
     const { access } = peopleRoute.useSearch();
     const navigate = peopleRoute.useNavigate();
     return (
@@ -21,7 +23,7 @@ const peopleRoute = createRoute({
         }
       />
     );
-  },
+  }),
 });
 
 export const routes: AnyRoute[] = [peopleRoute];

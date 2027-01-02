@@ -83,9 +83,16 @@ app (page by page) and the server (the whole submission):
 it locks the ticket, checks the revision the person saw (`409
 ticket_changed`), writes the change and its `ticket_events`, and queues the
 notifications (`notifications/enqueue.ts`, `Outbox`). Creating a ticket uses
-a submission key, so a repeated send creates one ticket. Board moves
-renumber the target column's ranks without touching the revision (a layout
-change).
+a submission key, so a repeated send creates one ticket. A board move gives
+the moved ticket a rank between its new neighbors (`tickets/board-order.ts`)
+without touching the revision (a layout change). It rarely writes other
+tickets: each new rank rewrites the ticket's row and its index entries.
+
+`tickets/queries.ts` reads tickets. The board is one query; cards and rows
+leave out the answers, which are most of a ticket's size. Text search
+(`tickets/search.ts`) finds parts of words through trigram indexes
+(PostgreSQL's `pg_trgm`). It asks each place a text can be in separately,
+because one condition over several tables reads every ticket.
 
 ## Identity requests
 
@@ -177,6 +184,13 @@ texts (`requests`, `board`, `tickets`, `form-editor`, `people`,
 `integrations`, `audit`, `updates`, `profile`). `routes/app.tsx` loads the signed-in
 person and gates pages by role (`requireRole`); the server checks access
 again on every request.
+
+Each page's code is its own file (`lib/lazy-page.ts`), loaded with the page
+or when the pointer is on a link to it. The build writes `.br` and `.gz`
+versions (`scripts/precompress.mjs`), which the server sends; long API
+answers use `longJson` (`http/compress.ts`). The board renders the first
+cards of each column and more while it is scrolled
+(`board/use-card-window.ts`), since every rendered card takes part in a drag.
 
 ## Updates
 

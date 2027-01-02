@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Board, TicketDetail, TicketSummary } from "@helpdesk/shared/api/tickets";
 import { STATUSES, type Status } from "@helpdesk/shared/tickets";
 import { useUpdateTicket } from "@/modules/tickets/api";
-import { boardQuery, useMoveTicket } from "./api";
+import { useMoveTicket } from "./api";
+import { boardQuery } from "./board-query";
 import { applyMove, findTicket } from "./board-state";
 
 const ME = { id: "00000000-0000-4000-8000-0000000000aa", name: "Operator", email: "operator@example.org" };

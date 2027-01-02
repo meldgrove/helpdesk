@@ -11,6 +11,7 @@ import { isStaff, roleSchema } from "@helpdesk/shared/roles";
 import { getDb, type DbOrTx } from "../db/client";
 import { categories, formVersions, users } from "../db/schema";
 import { audit } from "../core/audit";
+import { longJson } from "../http/compress";
 import type { AppEnv } from "../http/env";
 import { conflict, notFound, validationError } from "../http/errors";
 import { idParam, jsonBody, requireAdmin, requireStaff, requireUser } from "../http/middleware";
@@ -43,7 +44,7 @@ async function currentForm(db: DbOrTx): Promise<Form> {
 
 router.get("/form", async (c) => {
   requireUser(c);
-  return c.json(await currentForm(getDb()));
+  return longJson(c, await currentForm(getDb()));
 });
 
 /** Publishes a new version. Tickets keep the questions as they were asked. */
