@@ -160,7 +160,9 @@ message goes by email. Staff get no message about their own changes.
 ## Email (superadmins)
 
 - **SMTP:** host, port, security (TLS on port 465, STARTTLS on 587), user
-  and password of your mail server.
+  and password of your mail server. After changing the server or port, or turning
+  the security off, enter the password again: the saved one goes only to the
+  server it was entered for.
 - **MailerSend:** an API token with permission to send email, and a sender
   address on a domain verified in MailerSend.
 

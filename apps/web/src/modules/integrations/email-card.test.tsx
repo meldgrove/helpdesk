@@ -113,6 +113,27 @@ describe("EmailForm", () => {
     expect(await screen.findByText("Enter the API token")).toBeInTheDocument();
   });
 
+  it("asks for the stored password again when the server refuses to send it elsewhere", async () => {
+    const message = "Enter the password again: the mail server or its security changed.";
+    stubFetch({
+      status: 422,
+      body: {
+        error: {
+          code: "validation_error",
+          message: "Check the highlighted fields",
+          fields: { "smtp.password": message },
+        },
+      },
+    });
+    renderWithProviders(<EmailForm settings={smtp} defaultTo="admin@example.org" />);
+
+    await userEvent.type(screen.getByLabelText("Mail server"), ".example");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace" })).toBeInTheDocument();
+  });
+
   it("sends a test email to the signed-in person by default", async () => {
     const fetch = stubFetch({
       body: { ok: true, message: "Sent a test email to admin@example.org", latencyMs: 120 },

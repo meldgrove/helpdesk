@@ -194,7 +194,9 @@ In a running container, such as a terminal on Coolify, the command is just
   in `ps` and the shell history). Nothing prints a saved secret.
 - `apply` replaces the whole setting, as the page does: start from what
   `show` prints. As on the page, an empty or missing secret keeps the saved
-  one.
+  one. The SMTP password and the IAM key stay only with the server they were
+  entered for: with a new one, enter them again. `{"provider": "none"}` without
+  the `smtp` fields also removes the saved SMTP password.
 - Exit codes: `0` done; `1` refused, with the page's message and the field
   on stderr; `2` a wrong command or a body that is not JSON.
 - The helpdesk has no lists of settings and issues no tokens, so there is no
