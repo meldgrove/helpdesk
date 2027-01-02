@@ -459,11 +459,8 @@ export async function moveTicket(actor: UserPrincipal, number: number, move: Tic
   return getDb().transaction(async (tx) => {
     // Closed columns are sorted by closing time, not by rank.
     const ranked = !isClosed(move.status);
-    // One move into a column at a time, before the ticket's lock: each reads the ranks the last one wrote.
-    if (ranked)
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtext('helpdesk.board'), hashtext(${move.status}))`,
-      );
+    // One move at a time, before the ticket's lock: each reads the ranks the last one wrote.
+    if (ranked) await tx.execute(sql`select pg_advisory_xact_lock(hashtext('helpdesk.board'))`);
     const ticket = await lockTicket(tx, number);
     let revision = ticket.revision;
     if (move.status !== ticket.status) {

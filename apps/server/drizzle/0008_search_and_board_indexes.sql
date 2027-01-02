@@ -1,4 +1,4 @@
--- Ships with PostgreSQL. The database's owner may create it (a trusted extension).
+-- Ships with PostgreSQL. A trusted extension: it needs no more rights than the migrations do.
 CREATE EXTENSION IF NOT EXISTS pg_trgm;--> statement-breakpoint
 -- People can read while the indexes are built; changes wait. Without this lock, a reply that
 -- holds its ticket and waits for the messages would block the DROP INDEX below for good.

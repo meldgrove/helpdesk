@@ -42,6 +42,11 @@ describe("changedRanks", () => {
     expect(after("xab", { i: 1, a: 2, b: 3, x: null }, "x").column).toBe("ixab");
   });
 
+  it("keeps a ticket someone else just moved to the top", () => {
+    // Only b has a rank; the person moving c saw the column before b arrived.
+    expect(after("ac", { a: null, b: 1, c: null }, "c").column).toBe("bac");
+  });
+
   it("renumbers a column whose ranks contradict the order or leave no room", () => {
     expect(after("bacx", { a: 1, b: 2, c: 3, x: null }, "x").column).toBe("bacx");
     expect(after("abxc", { a: 1, b: 2, c: 2, x: null }, "x").column).toBe("abxc");

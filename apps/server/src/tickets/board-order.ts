@@ -19,6 +19,9 @@ export function changedRanks(
   let next: number | undefined;
   let last: number | undefined;
   let unranked = false;
+  // A ticket without a rank sorts after every ranked one, also after those the person didn't see.
+  let highest = 0;
+  for (const rank of current.values()) highest = Math.max(highest, rank ?? 0);
   for (const [index, id] of column.entries()) {
     if (id === moved) {
       previous = last;
@@ -31,7 +34,7 @@ export function changedRanks(
         unranked = true;
         continue;
       }
-      rank = (last ?? 0) + 1;
+      rank = ++highest;
       changed.set(id, rank);
     } else if (unranked || (last !== undefined && rank <= last)) {
       return renumbered(column, current);
