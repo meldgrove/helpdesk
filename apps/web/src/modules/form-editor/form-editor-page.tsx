@@ -7,12 +7,12 @@ import type { Form } from "@helpdesk/shared/api/form";
 import type { FormDefinition } from "@helpdesk/shared/form";
 import { ConfirmDialog } from "@meldgrove/ui/confirm-dialog";
 import { Page, PageHeader } from "@meldgrove/ui/page";
-import { ErrorState, LoadingState } from "@meldgrove/ui/states";
 import { Alert, AlertDescription, AlertTitle } from "@meldgrove/ui/alert";
 import { Badge } from "@meldgrove/ui/badge";
 import { Button } from "@meldgrove/ui/button";
 import { Spinner } from "@meldgrove/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@meldgrove/ui/tabs";
+import { QueryView } from "@/components/query-view";
 import { useT } from "@/i18n";
 import { common } from "@/i18n/common";
 import { ApiError, errorMessage } from "@/lib/api";
@@ -56,20 +56,14 @@ function Header() {
 /** `/admin/form`: the request form's questions and the categories. */
 export function FormEditorPage(props: { tab: FormEditorTab; onTabChange: (tab: FormEditorTab) => void }) {
   const form = useFormQuery();
-  // Background refreshes keep the editor (and the draft) even when they fail.
-  if (!form.data) {
-    return (
-      <Page className="max-w-4xl">
-        <Header />
-        {form.isLoading ? (
-          <LoadingState />
-        ) : (
-          <ErrorState error={form.error} onRetry={() => void form.refetch()} />
-        )}
-      </Page>
-    );
-  }
-  return <FormEditor latest={form.data} tab={props.tab} onTabChange={props.onTabChange} />;
+  return (
+    <Page className="max-w-4xl">
+      <Header />
+      <QueryView query={form}>
+        {(latest) => <FormEditor latest={latest} tab={props.tab} onTabChange={props.onTabChange} />}
+      </QueryView>
+    </Page>
+  );
 }
 
 type Base = { form: Form; definition: FormDefinition };
@@ -174,8 +168,7 @@ function FormEditor(props: { latest: Form; tab: FormEditorTab; onTabChange: (tab
     });
 
   return (
-    <Page className="max-w-4xl">
-      <Header />
+    <>
       <Tabs
         value={props.tab}
         onValueChange={(tab) => props.onTabChange(tab === "categories" ? "categories" : "questions")}
@@ -287,6 +280,6 @@ function FormEditor(props: { latest: Form; tab: FormEditorTab; onTabChange: (tab
         destructive
         onConfirm={() => blocker.proceed?.()}
       />
-    </Page>
+    </>
   );
 }

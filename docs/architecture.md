@@ -189,7 +189,9 @@ of browser sessions.
 texts (`requests`, `board`, `tickets`, `form-editor`, `people`,
 `integrations`, `audit`, `updates`, `profile`). `routes/app.tsx` loads the signed-in
 person and gates pages by role (`requireRole`); the server checks access
-again on every request.
+again on every request. `components/query-view.tsx` shows what a query
+loaded and keeps it when a background refresh fails; everything with input
+that waits for a query goes into it.
 
 Each page's code is its own file (`lib/lazy-page.ts`), loaded with the page
 or when the pointer is on a link to it. The build writes `.br` and `.gz`

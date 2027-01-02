@@ -5,8 +5,8 @@ import { toast } from "sonner";
 import type { CheckResult } from "@helpdesk/shared/api/common";
 import { IAM_FIELDS, type IamMapping, type IamSettings } from "@helpdesk/shared/api/identity";
 import { CheckResultAlert } from "@/components/check-result";
+import { QueryView } from "@/components/query-view";
 import { SecretField, initialSecret, secretPayload, type SecretValue } from "@meldgrove/ui/secret-field";
-import { ErrorState, LoadingState } from "@meldgrove/ui/states";
 import { Button } from "@meldgrove/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@meldgrove/ui/card";
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@meldgrove/ui/field";
@@ -181,13 +181,7 @@ export function IamCard() {
         <CardDescription>{t("iamDescription")}</CardDescription>
       </CardHeader>
       <CardContent>
-        {settings.isLoading ? (
-          <LoadingState />
-        ) : settings.isError || !settings.data ? (
-          <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />
-        ) : (
-          <IamForm settings={settings.data} />
-        )}
+        <QueryView query={settings}>{(data) => <IamForm settings={data} />}</QueryView>
       </CardContent>
     </Card>
   );
