@@ -35,9 +35,35 @@ const bundledLogout = claims
 
 let keys: { uri: string; set: ReturnType<typeof createRemoteJWKSet> } | undefined;
 
+// Anyone can call this endpoint. Keep the checked key address for a while and
+// share one lookup, so forged tokens cannot make the app call IAM each time.
+const keepMetadataMs = 5 * 60_000;
+let metadata: { issuer: string; until: number; uri: Promise<string> } | undefined;
+
+const keptUri = () =>
+  metadata?.issuer === config().OIDC_ISSUER && metadata.until > Date.now() ? metadata.uri : undefined;
+
+function lookUpUri(): Promise<string> {
+  const entry = {
+    issuer: config().OIDC_ISSUER,
+    until: Date.now() + keepMetadataMs,
+    uri: provider().then((client) => client.serverMetadata().jwks_uri!),
+  };
+  metadata = entry;
+  // Never keep a failed lookup.
+  entry.uri.catch(() => {
+    if (metadata === entry) metadata = undefined;
+  });
+  return entry.uri;
+}
+
+// When a lookup that another event started fails, look once more: a forged
+// event must not take a real one down with it.
+const keysUri = () => keptUri()?.catch(() => keptUri() ?? lookUpUri()) ?? lookUpUri();
+
 async function verified(token: string) {
   const { OIDC_ISSUER, OIDC_CLIENT_ID, IAM_BUNDLED } = config();
-  const uri = (await provider()).serverMetadata().jwks_uri!;
+  const uri = await keysUri();
   if (keys?.uri !== uri) keys = { uri, set: createRemoteJWKSet(new URL(uri), { timeoutDuration: 4000 }) };
   const { payload, protectedHeader } = await jwtVerify(token, keys.set, {
     algorithms: SIGNING_ALGORITHMS,
