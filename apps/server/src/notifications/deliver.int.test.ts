@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { NOTIFICATION_KINDS } from "@helpdesk/shared/notifications";
 import { getDb } from "../db/client";
 import { config, resetConfigForTests } from "../config";
@@ -77,7 +77,7 @@ async function assign(userId: string) {
     });
   await getDb()
     .update(users)
-    .set({ roleCheckedAt: new Date(), directoryId: "known" })
+    .set({ roleSource: "sign_in", roleCheckedAt: new Date(), directoryId: "known" })
     .where(eq(users.id, userId));
 }
 
@@ -94,7 +94,6 @@ describe("deliverDue", () => {
     await db
       .update(users)
       .set({
-        roleSource: "sign_in",
         nativeRevision: "v1",
         nativeGroups: ["operators"],
         roleCheckedAt: new Date(0),
@@ -114,6 +113,23 @@ describe("deliverDue", () => {
     const current = await item();
     await deliverDue();
     expect((await stateOf(current.id)).status).toBe("sent");
+
+    // A message only for staff does not renew the access of someone who is a requester now.
+    vi.stubEnv("GROUP_REQUESTERS", "requesters");
+    resetConfigForTests();
+    await db
+      .update(users)
+      .set({ role: "requester", nativeGroups: ["requesters"], roleCheckedAt: new Date(0) })
+      .where(eq(users.id, person.id));
+    await db.update(staffRevisions).set({
+      policy: sql`jsonb_set(${staffRevisions.policy}, '{directory}', to_jsonb(${directoryFingerprint()}::text))`,
+    });
+    answer = () => Response.json({ ...status, groups: ["requesters"] });
+    calls.length = 0;
+    const staffOnly = await item();
+    await deliverDue();
+    expect((await stateOf(staffOnly.id)).status).toBe("skipped");
+    expect(calls).toHaveLength(0);
   });
   it("skips queued assignments after a downgrade, directory expiry, or offboarding", async () => {
     await setUpIntegrations(getDb());

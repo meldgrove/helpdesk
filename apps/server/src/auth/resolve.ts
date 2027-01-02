@@ -4,6 +4,7 @@ import { notifyChannelSchema, roleSchema } from "@helpdesk/shared/roles";
 import { config } from "../config";
 import type { Db } from "../db/client";
 import { sessions, users, staffRevisions, type StaffBinding } from "../db/schema";
+import { roleExpired } from "./access";
 import { auth } from "./auth";
 import { configured } from "./policy";
 import type { UserPrincipal } from "./principal";
@@ -48,11 +49,7 @@ export async function resolvePrincipal(db: Db, headers: Headers): Promise<UserPr
     if (!(await nativeAccess(db, person, active, browser))) return null;
   } else {
     const validAfter = new Date(now.getTime() - policy.maxAgeSeconds * 1000);
-    if (
-      browser.createdAt <= validAfter ||
-      (policy.mode !== "local" && (!person.roleCheckedAt || person.roleCheckedAt <= validAfter))
-    )
-      return null;
+    if (browser.createdAt <= validAfter || roleExpired(person, policy)) return null;
   }
   const role = roleSchema.safeParse(person.role);
   if (!role.success) return null;

@@ -167,8 +167,9 @@ disabled. The directory checks one explicit group source, or the operator
 assigns local roles. The Keycloak sync updates only mapped subjects.
 `auth/resolve.ts` checks the active revision, session age and current role
 on every request. A role change revokes sessions. No provider tokens are
-kept. The worker checks that personal notification recipients still have
-access before delivery.
+kept. `auth/access.ts` decides whether a person's role is still confirmed
+without a browser session: for the worker, before it sends a personal
+notification, and for the app switcher.
 
 With IAM passkeys, `auth/oidc.ts` uses `openid-client` for signed OIDC code
 flow with PKCE and Better Auth for the session cookie. One-use state and
